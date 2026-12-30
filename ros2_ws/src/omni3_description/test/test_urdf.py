@@ -179,15 +179,26 @@ def test_underside_parts():
         center = m[:3, :3] @ ((local.max(axis=0) + local.min(axis=0)) / 2) + m[:3, 3]
         assert center[:2] == pytest.approx(
             [r * math.cos(rad(angle)), r * math.sin(rad(angle))], abs=1e-4)
-        assert np.ptp(local, axis=0) == pytest.approx([0.070, 0.042, 0.020], abs=1e-6)
+        assert np.ptp(local, axis=0)[:2] == pytest.approx([0.070, 0.042], abs=1e-6)
         assert wrap(math.atan2(m[1, 0], m[0, 0]) - rad(yaw)) == pytest.approx(0, abs=1e-4)
+
+
+def test_driver_is_a_thin_board_with_parts():
+    # Mạch thật là tấm mỏng có vài linh kiện, không phải khối đặc.
+    for name in DRIVERS:
+        sizes = [floats(b.getAttribute('size'))
+                 for v in children(link(f'driver_{name}_link'), 'visual')
+                 for b in children(children(v, 'geometry')[0], 'box')]
+        board, *parts = sorted(sizes, key=lambda s: -s[0] * s[1])
+        assert board == pytest.approx([0.070, 0.042, 0.0016], abs=1e-6)
+        assert parts and sum(s[0] * s[1] for s in parts) < 0.25 * board[0] * board[1]
 
 
 def test_underside_clearance():
     for name in SIDES:
         assert visual_corners(f'motor_{name}_link')[:, 2].min() == pytest.approx(0.0165, abs=1e-4)
     for name in DRIVERS:
-        assert visual_corners(f'driver_{name}_link')[:, 2].min() == pytest.approx(0.0245, abs=1e-4)
+        assert visual_corners(f'driver_{name}_link')[:, 2].min() == pytest.approx(0.0329, abs=1e-4)
 
 
 def footprint_gap(name_a, name_b):

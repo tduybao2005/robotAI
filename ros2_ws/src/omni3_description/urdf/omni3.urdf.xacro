@@ -19,6 +19,9 @@
   <material name="dark_gray"><color rgba="0.25 0.25 0.27 1"/></material>
   <material name="silver"><color rgba="0.65 0.65 0.68 1"/></material>
   <material name="blue"><color rgba="0.05 0.25 0.8 1"/></material>
+  <!-- Mạch thật màu đen; để sáng hơn mica một chút cho dễ phân biệt. -->
+  <material name="pcb"><color rgba="0.14 0.15 0.17 1"/></material>
+  <material name="white"><color rgba="0.9 0.9 0.85 1"/></material>
 
   <!-- ==================== Quán tính khối đặc ==================== -->
 
@@ -147,12 +150,22 @@
 
   <!-- ==================== Mạch cầu H CCS-SHB12, treo dưới mica ==================== -->
 
+  <!-- Hộp linh kiện nằm trên mặt mạch hướng xuống sàn; x, y tính từ tâm mạch. -->
+  <xacro:macro name="driver_part" params="x y dx dy dz color">
+    <visual>
+      <origin xyz="${x} ${y} ${-(p.driver.size[2] + dz)/2}"/>
+      <geometry><box size="${dx} ${dy} ${dz}"/></geometry>
+      <material name="${color}"/>
+    </visual>
+  </xacro:macro>
+
   <xacro:macro name="driver" params="name pose">
     <xacro:property name="r" value="${pose[0]}"/>
     <xacro:property name="angle" value="${radians(pose[1])}"/>
     <xacro:property name="size" value="${p.driver.size}"/>
-    <xacro:property name="terminal" value="0.010"/>
+    <xacro:property name="parts" value="${p.driver.parts_height}"/>
 
+    <!-- Gốc ở tâm tấm mạch, x hướng ra phía cầu đấu dây. -->
     <joint name="driver_${name}_joint" type="fixed">
       <parent link="base_link"/>
       <child link="driver_${name}_link"/>
@@ -160,18 +173,36 @@
               rpy="0 0 ${radians(pose[2])}"/>
     </joint>
 
-    <!-- Hai hộp ghép lại đúng bằng driver.size; đầu xanh là cầu đấu dây, hướng ra ngoài. -->
+    <!-- Vị trí linh kiện đo từ ảnh mặt dưới. -->
     <link name="driver_${name}_link">
       <xacro:box_inertial mass="${p.driver.mass}" x="${size[0]}" y="${size[1]}" z="${size[2]}"/>
       <visual>
-        <origin xyz="${-terminal/2} 0 0"/>
-        <geometry><box size="${size[0] - terminal} ${size[1]} ${size[2]}"/></geometry>
+        <geometry><box size="${size[0]} ${size[1]} ${size[2]}"/></geometry>
+        <material name="pcb"/>
+      </visual>
+      <!-- Cầu đấu dây 4 chân: 2 xanh, 2 đen. -->
+      <xacro:driver_part x="${size[0]/2 - 0.0045}" y="-0.0051" dx="0.008" dy="0.0102" dz="${parts}" color="blue"/>
+      <xacro:driver_part x="${size[0]/2 - 0.0045}" y="0.0051" dx="0.008" dy="0.0102" dz="${parts}" color="black"/>
+      <!-- Giắc tín hiệu trắng. -->
+      <xacro:driver_part x="${-size[0]/2 + 0.003}" y="0" dx="0.006" dy="0.016" dz="0.007" color="white"/>
+      <!-- Tụ 470 µF nằm ngang. -->
+      <visual>
+        <origin xyz="0.012 0.0155 ${-size[2]/2 - 0.005}" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="0.005" length="0.020"/></geometry>
         <material name="black"/>
       </visual>
+      <!-- Hai cọc đồng ở góc chéo, nối lên mica. -->
+      <xacro:property name="post_x" value="${size[0]/2 - 0.0035}"/>
+      <xacro:property name="post_y" value="${size[1]/2 - 0.0035}"/>
       <visual>
-        <origin xyz="${(size[0] - terminal)/2} 0 0"/>
-        <geometry><box size="${terminal} ${size[1]} ${size[2]}"/></geometry>
-        <material name="blue"/>
+        <origin xyz="${post_x} ${-post_y} ${(size[2] + p.driver.standoff)/2}"/>
+        <geometry><cylinder radius="0.0025" length="${p.driver.standoff}"/></geometry>
+        <material name="silver"/>
+      </visual>
+      <visual>
+        <origin xyz="${-post_x} ${post_y} ${(size[2] + p.driver.standoff)/2}"/>
+        <geometry><cylinder radius="0.0025" length="${p.driver.standoff}"/></geometry>
+        <material name="silver"/>
       </visual>
     </link>
   </xacro:macro>

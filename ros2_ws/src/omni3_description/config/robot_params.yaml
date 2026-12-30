@@ -34,7 +34,8 @@ bracket:                      # ke L gắn động cơ
   mass: 0.012
 
 driver:                       # CCS-SHB12
-  size: [0.070, 0.042, 0.020]
+  size: [0.070, 0.042, 0.0016] # tấm mạch: dài, rộng, dày
+  parts_height: 0.010         # [ƯỚC LƯỢNG] linh kiện cao nhất (cầu đấu dây, tụ 470 µF nằm ngang)
   standoff: 0.005             # [ƯỚC LƯỢNG] cọc đồng
   mass: 0.050
   # [r, góc, yaw]; trục x của mạch hướng ra phía cầu đấu dây
