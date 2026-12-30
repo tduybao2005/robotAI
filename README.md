@@ -116,8 +116,9 @@ ros2 launch omni3_rl go_to_goal.launch.py model:=$PWD/runs/<tên>/champion.npz
 ```
 
 256 robot chạy cùng lúc trong một mô phỏng 2D nhẹ, có test so với Gazebo, qua 600 thế hệ. Phòng ngẫu nhiên
-có 4–12 vật cản, đề khó dần. Khối lượng, ma sát, tốc độ từng bánh, độ trễ và sai số tọa độ cũng thay đổi
-theo từng đề, để mạng chịu được khác biệt với xe thật. Train xong, 12 mạng đứng đầu các lần thi trong lúc
+có 4–12 vật cản, đề khó dần. Khối lượng, ma sát, tốc độ từng bánh, độ trễ của lệnh và của tọa độ, sai số
+tọa độ cũng thay đổi theo từng đề, để mạng chịu được khác biệt với xe thật. Riêng vòng quét lidar tới trễ thì
+chưa tập, xem mục Giới hạn. Train xong, 12 mạng đứng đầu các lần thi trong lúc
 train vào vòng chung kết 6000 đề, lấy mạng cách ngưỡng đạt xa nhất. Mạng đó được chấm lần cuối trên những
 đề chưa gặp và in bảng. Muốn dùng mạng mới làm mặc định thì chép vào
 `ros2_ws/src/omni3_rl/models/champion.npz` rồi build lại.
@@ -134,7 +135,7 @@ Kết quả của mạng đang dùng:
 | Phòng Gazebo, đường thẳng bị chắn | 99,3% (cần 95%) | 0,3% (tối đa 3%) |
 | Phòng ngẫu nhiên | 98,6% (cần 95%) | 0,7% (tối đa 3%) |
 | Phòng ngẫu nhiên, đường thẳng bị chắn | 98,3% (cần 95%) | 1,0% (tối đa 3%) |
-| B không tới được, 200 đề | – | 5,0% (tối đa 5%); đo lại trên 3000 đề là 2,9% |
+| B không tới được, 200 đề | – | 5,0% (tối đa 5%); đo lại trên 6000 đề là 3,5% |
 
 Tới đích đều theo mọi hướng: hướng kém nhất chỉ thấp hơn trung bình 0,5 điểm. 95% số chuyến xe tự xoay
 tổng cộng không quá 58°. Trong Gazebo, xe đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 49/50, không va chạm,
@@ -169,6 +170,17 @@ ngay sau vật cản. Xe đứng yên 10 giây rồi bỏ cuộc. Khi đó chọ
 - Nhấc xe sang chỗ khác khi đang chạy thì tọa độ sai, phải mở lại launch.
 - Lidar trong Gazebo quét cả vòng cùng một lúc. Lidar thật quét dần nên tọa độ sẽ sai hơn khi xe chạy
   nhanh; phải đo lại trên xe thật.
+- **Chưa dùng mạng này cho xe thật.** Mạng chỉ tập với vòng quét tới ngay, như trong Gazebo (khoảng 0,01 s).
+  Lidar thật mất 0,1 s để quét một vòng, qua Wi-Fi còn trễ thêm. Đo trong mô phỏng nhẹ, 3000 đề mỗi ô:
+
+  | Vòng quét trễ | Va chạm, phòng Gazebo | Va chạm, phòng ngẫu nhiên |
+  |---|---|---|
+  | 0 s | 0,4% | 0,5% |
+  | 0,05 s | 0,7% | 1,6% |
+  | 0,1 s | 1,7% | 3,1% |
+  | 0,2 s | 7,9% | 10,8% |
+
+  Trước khi chạy xe thật phải thêm độ trễ này vào mô phỏng nhẹ và train lại.
 
 ## Các số cần đo lại trên xe
 
@@ -195,8 +207,8 @@ Hộp Pi thật mà cao hơn vạch quét thì lidar sẽ có góc mù phía sau
 
 1. Sửa `ros2_ws/src/omni3_description/config/robot_params.yaml`.
 2. Sinh lại mesh: `python3 ros2_ws/src/omni3_description/scripts/generate_meshes.py`.
-3. Build rồi chạy test. Nếu đổi kích thước bánh hay khe, `test_config` sẽ báo số cần sửa trong
-   `ros2_ws/src/omni3_sim/config/controllers.yaml`.
+3. Build rồi chạy test. Mạng được train theo kích thước và khối lượng cũ: nếu
+   `test_shipped_champion_passes_the_exam` hỏng thì phải train lại.
 4. Một số test ghi thẳng số đo hiện tại (ví dụ đáy mica 0.0495 m). Sửa các số đó theo số đo mới.
 
 ## Test
@@ -210,3 +222,7 @@ colcon test-result --verbose
 
 Test tự chạy Gazebo không cửa sổ trong mạng ROS riêng, nên không đụng tới mô phỏng đang mở. Bài dài 50
 lượt: `OMNI3_LEGS=50 launch_test ros2_ws/src/omni3_rl/test/test_go_to_goal.launch.py`.
+
+`test_go_to_goal` đòi tới nơi đủ 8/8 lượt, mà mạng đôi khi bị kẹt như đã nói ở mục Train lại. Ước tính cứ 10
+lần chạy thì khoảng 1 lần báo hỏng vì lý do này, hay gặp nhất ở lượt 5, B (−0.50, 0.19): kết quả `gave_up`,
+không va chạm. Chạy lại bài đó một lần; hỏng nữa hoặc có va chạm thì phải tìm lỗi.
