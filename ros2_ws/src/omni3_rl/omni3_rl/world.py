@@ -8,7 +8,7 @@ from typing import NamedTuple
 import numpy as np
 from ament_index_python.packages import get_package_share_directory
 
-from omni3_rl.sim import GAIN_RANGE, clearance_at, nominal_dynamics
+from omni3_rl.sim import DT, GAIN_RANGE, POSE_DELAY, clearance_at, nominal_dynamics
 
 MAX_BOXES, MAX_CYLS = 6, 4
 MIN_GAP = 0.45                    # khe hẹp nhất trong phòng ngẫu nhiên, xe rộng 0.25 m
@@ -18,7 +18,9 @@ GAZEBO_SHARE = 0.3                # phần đề dùng phòng Gazebo khi không 
 MASS_SCALE = (0.8, 1.3)
 FRICTION = (0.5, 0.9)
 WHEEL_SPEED = (22.5, 29.3)        # 215–280 RPM
-MAX_DELAY = 10                    # bước 10 ms
+UNEVEN = 0.05                     # mỗi bánh nhanh chậm hơn mức chung tối đa chừng này
+MAX_DELAY = 10                    # bước 10 ms, từ lúc ra lệnh tới lúc bánh nhận
+DEAD_ZONE = (0.0, 0.15)           # xung nhỏ hơn mức này thì bánh không quay
 
 
 class Room(NamedTuple):
@@ -33,7 +35,7 @@ class Scenarios(NamedTuple):
     cyls: np.ndarray              # [n, 4, 3]
     start: np.ndarray             # [n, 3]: x, y, yaw
     goal: np.ndarray              # [n, 2]
-    dyn: np.ndarray               # [n, 6]: khối lượng, izz, ma sát, tốc độ bánh, gain, trễ
+    dyn: np.ndarray               # [n, 10]: xem sim.nominal_dynamics
     reachable: np.ndarray         # [n]
 
 
@@ -154,8 +156,11 @@ def _blocked_point(rng, room, away_from, min_distance):
 
 def _random_dynamics(rng, robot):
     scale = rng.uniform(*MASS_SCALE)
-    return (robot.mass * scale, robot.izz * scale, rng.uniform(*FRICTION),
-            rng.uniform(*WHEEL_SPEED), rng.uniform(*GAIN_RANGE), rng.integers(0, MAX_DELAY + 1))
+    wheels = rng.uniform(*WHEEL_SPEED) * rng.uniform(1 - UNEVEN, 1 + UNEVEN, 3)
+    slowest, fastest = (round(d / DT) for d in POSE_DELAY)
+    return (robot.mass * scale, robot.izz * scale, rng.uniform(*FRICTION), *wheels,
+            rng.uniform(*GAIN_RANGE), rng.integers(0, MAX_DELAY + 1),
+            rng.integers(slowest, fastest + 1), rng.uniform(*DEAD_ZONE))
 
 
 def sample(rng, n, robot, room=None, min_clearance=0.20, min_distance=0.5, randomize=True,

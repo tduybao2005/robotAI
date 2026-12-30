@@ -18,16 +18,16 @@ def test_elites_survive_unchanged():
 def test_children_mix_two_parents():
     # Hai loại cha mẹ 0 và 100; đột biến nhỏ nên gen con vẫn nhận ra được nguồn.
     pop = np.tile([[0.0], [100.0]], (32, 1)) * np.ones(policy.N_PARAMS)
-    children = ga.next_generation(pop, np.zeros(64), 300, np.random.default_rng(1))[12:]
+    children = ga.next_generation(pop, np.zeros(64), 1.0, np.random.default_rng(1))[12:]
     share = (children > 50).mean(axis=1)
     mixed = share[(share > 0) & (share < 1)]
     assert len(mixed) > 10 and mixed == pytest.approx(0.5, abs=0.15)
 
 
-def test_mutation_shrinks_with_generation():
+def test_mutation_shrinks_with_progress():
     pop = np.zeros((64, policy.N_PARAMS))
-    for generation, sigma in [(0, 0.15), (300, 0.02)]:
-        children = ga.next_generation(pop, np.zeros(64), generation, np.random.default_rng(2))[12:]
+    for progress, sigma in [(0.0, 0.15), (0.1, 0.0953), (1.0, 0.02)]:
+        children = ga.next_generation(pop, np.zeros(64), progress, np.random.default_rng(2))[12:]
         changed = children != 0
         assert changed.mean() == pytest.approx(0.3, abs=0.02)
         assert children[changed].std() == pytest.approx(sigma, rel=0.05)
@@ -38,7 +38,7 @@ def test_non_finite_fitness_never_selected():
     fitness = np.full(64, np.nan)
     fitness[1::3] = np.inf
     fitness[[5, 9]] = [-3.0, -4.0]
-    new = ga.next_generation(pop, fitness, 300, np.random.default_rng(3))
+    new = ga.next_generation(pop, fitness, 1.0, np.random.default_rng(3))
     assert set(np.round(new / 100).ravel()) == {5, 9}
     with pytest.raises(ValueError):
         ga.next_generation(pop, np.full(64, np.nan), 0, np.random.default_rng(3))
@@ -48,10 +48,10 @@ def test_learns_quickly(robot):
     rng = np.random.default_rng(0)
     empty = make_room((-2.5, 2.5, -2, 2), [], [])
     pop = ga.first_generation(64, rng)
-    for generation in range(15):
+    for generation in range(40):
         s = sample(rng, 8, robot, room=empty)
         fitness = sim.evaluate(pop, s, robot, seed=generation).fitness.mean(axis=1)
         champion = pop[np.argmax(fitness)]
-        pop = ga.next_generation(pop, fitness, generation, rng)
+        pop = ga.next_generation(pop, fitness, generation / 39, rng)
     exam = sample(np.random.default_rng(99), 200, robot, room=empty)
     assert sim.evaluate(champion[None], exam, robot).success.mean() >= 0.8

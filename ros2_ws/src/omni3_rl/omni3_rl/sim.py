@@ -10,12 +10,13 @@ from omni3_rl._numba import njit, prange
 
 DT = 0.01                         # bước vật lý, bằng nhịp bộ điều khiển trong Gazebo
 GRAVITY = 9.81
-WHEEL_ANGLES = (math.pi / 3, math.pi, 5 * math.pi / 3)
+WHEELS = tuple((math.sin(a), math.cos(a)) for a in policy.WHEEL_ANGLES)
 
 # Giá trị khớp với Gazebo; bộ đề ngẫu nhiên hóa quanh chúng.
 NOMINAL_FRICTION = 0.8
 NOMINAL_GAIN = 0.02               # N·m trên mỗi rad/s sai lệch tốc độ bánh
 NOMINAL_DELAY = 1                 # bước
+NOMINAL_DEAD_ZONE = 0.1           # như tham số dead_zone của wheel_gateway
 GAIN_RANGE = (0.005, 0.02)
 
 # Tọa độ từ lidar, đo 4 lần bằng test_localization.launch.py. Ở hai mức giới hạn này sai số p95 là
@@ -27,8 +28,10 @@ POSE_NOISE = (0.015, 0.022)       # m, rad: một nửa sai số p95
 
 
 def nominal_dynamics(robot):
-    return (robot.mass, robot.izz, NOMINAL_FRICTION, robot.max_wheel_speed, NOMINAL_GAIN,
-            NOMINAL_DELAY)
+    """10 số: khối lượng, izz, ma sát, tốc độ tối đa bánh 1/2/3, gain, trễ lệnh, trễ tọa độ (bước
+    10 ms), xung nhỏ bánh không quay."""
+    return (robot.mass, robot.izz, NOMINAL_FRICTION, *[robot.max_wheel_speed] * 3, NOMINAL_GAIN,
+            NOMINAL_DELAY, round(POSE_DELAY[0] / DT), NOMINAL_DEAD_ZONE)
 
 
 def body_constants(robot):
@@ -36,17 +39,16 @@ def body_constants(robot):
 
 
 @njit
-def _step(state, vx_cmd, vy_cmd, wz_cmd, dyn, body):
-    """Một bước 10 ms. state: x, y, yaw, rồi vx, vy, wz trong thân xe."""
-    mass, izz, friction, max_speed, gain = dyn[0], dyn[1], dyn[2], dyn[3], dyn[4]
+def _step(state, u, dyn, body):
+    """Một bước 10 ms. state: x, y, yaw, rồi vx, vy, wz trong thân xe. u: lệnh 3 bánh."""
+    mass, izz, friction, gain, dead_zone = dyn[0], dyn[1], dyn[2], dyn[6], dyn[9]
     center, radius, max_torque = body[0], body[1], body[2]
     vx, vy, wz = state[3], state[4], state[5]
     grip = friction * mass * GRAVITY / 3
     fx = fy = torque = 0.0
-    for angle in WHEEL_ANGLES:
-        s, c = math.sin(angle), math.cos(angle)
-        target = (s * vx_cmd - c * vy_cmd - center * wz_cmd) / radius
-        target = min(max(target, -max_speed), max_speed)
+    for i in range(3):
+        s, c = WHEELS[i]
+        target = 0.0 if abs(u[i]) < dead_zone else u[i] * dyn[3 + i]
         speed = (s * vx - c * vy - center * wz) / radius
         push = min(max(gain * (target - speed), -max_torque), max_torque) / radius
         push = min(max(push, -grip), grip)
@@ -63,19 +65,18 @@ def _step(state, vx_cmd, vy_cmd, wz_cmd, dyn, body):
 
 
 @njit
-def _drive(vx, vy, wz, steps, settle_steps, dyn, body):
-    state = np.zeros(6)
-    delay = int(dyn[5])
+def _drive(u, steps, settle_steps, dyn, body):
+    state, stop = np.zeros(6), np.zeros(3)
+    delay = int(dyn[7])
     for i in range(steps + settle_steps):
-        on = 1.0 if delay <= i < steps + delay else 0.0
-        _step(state, on * vx, on * vy, on * wz, dyn, body)
+        _step(state, u if delay <= i < steps + delay else stop, dyn, body)
     return state
 
 
-def drive(robot, vx, vy, wz, seconds, settle=0.7):
-    """Chạy lệnh trong `seconds` rồi dừng; trả về (dx, dy, dyaw) trong thân xe lúc đầu."""
-    state = _drive(float(vx), float(vy), float(wz), round(seconds / DT), round(settle / DT),
-                   np.array(nominal_dynamics(robot), float), body_constants(robot))
+def drive(robot, u, seconds, settle=0.7, dyn=None):
+    """Chạy lệnh 3 bánh trong `seconds` rồi dừng; trả về (dx, dy, dyaw) trong thân xe lúc đầu."""
+    state = _drive(np.array(u, float), round(seconds / DT), round(settle / DT),
+                   np.array(dyn or nominal_dynamics(robot), float), body_constants(robot))
     return tuple(state[:3])
 
 
@@ -144,13 +145,12 @@ def scan(room, x, y, yaw, robot, n=500):
 
 # ==================== Chạy cả đàn ====================
 
-ARRIVE_DISTANCE = 0.10
-ARRIVE_SPEED = 0.15
 CLOSE = 0.04                      # mép xe cách vật cản dưới mức này là "sát"
-TRAIN_RAYS = 100                  # 5 tia mỗi hướng, thay cho 500 tia của lidar thật
+TRAIN_RAYS = 90                   # 5 tia mỗi hướng, thay cho 500 tia của lidar thật
 STEPS_PER_DECISION = round(policy.PERIOD / DT)
+HISTORY = 64                      # bước, dài hơn độ trễ tọa độ lớn nhất
 
-RUNNING, ARRIVED, CRASHED = 0, 1, 2
+RUNNING, ARRIVED, CRASHED, GAVE_UP = 0, 1, 2, 3
 
 
 class Result(NamedTuple):
@@ -159,38 +159,62 @@ class Result(NamedTuple):
     success: np.ndarray
     collision: np.ndarray
     time: np.ndarray
+    turned: np.ndarray            # rad, tổng góc xe tự xoay cả lượt
+    fast: np.ndarray              # phần thời gian vượt SPEED_LIMIT hoặc TURN_LIMIT
+    spinning: np.ndarray          # phần thời gian vượt riêng TURN_LIMIT
 
 
 # Biên dịch đúng hàm của policy.py; decide gọi observe nên phải trỏ sang bản đã biên dịch.
 decide = njit(types.FunctionType(
     policy.decide.__code__, {**vars(policy), 'observe': njit(policy.observe)}, 'decide'))
+arrived = njit(policy.arrived)
 
 
 @njit
-def _episode(weights, bounds, boxes, cyls, start, goal, dyn, noise, body, sensor, poses):
-    """Một robot chạy một đề. Ghi vị trí mỗi 0,1 s vào poses nếu poses không rỗng.
+def _episode(weights, bounds, boxes, cyls, start, goal, dyn, noise, pose_noise, body, sensor, poses):
+    """Một robot chạy một đề. Ghi vị trí thật mỗi 0,1 s vào poses nếu poses không rỗng.
 
-    Trả về (trạng thái, giờ kết thúc, d_cuối/d_đầu, tỉ lệ sát vật cản, độ giật).
+    Mạng nhận /scan hiện tại nhưng tọa độ cũ và có sai số; va chạm tính theo vị trí thật.
+    Trả về (trạng thái, giờ kết thúc, d_cuối/d_đầu, tỉ lệ sát vật cản, độ giật, góc đã xoay,
+    tỉ lệ quá nhanh, tỉ lệ xoay quá nhanh).
     """
     lidar_x, hull_radius, range_min, range_max = sensor[0], sensor[1], sensor[2], sensor[3]
     decisions, rays = noise.shape
     state = np.zeros(6)
     state[:3] = start
     ranges = np.empty(rays)
-    delay = int(dyn[5])
-    old_vx = old_vy = jerk = 0.0
-    close = steps = 0
+    command_delay, pose_delay = int(dyn[7]), int(dyn[8])
+    past = np.empty((HISTORY, 3))
+    past[0] = state[:3]
+    track = np.empty((4, 2))
+    old, new = np.zeros(3), np.zeros(3)
+    jerk = turned = 0.0
+    close = fast = spinning = steps = 0
     status = RUNNING
     first_distance = math.hypot(goal[0] - start[0], goal[1] - start[1])
+    best_distance, best_at = math.inf, 0
     k = 0
     while True:
         if k < poses.shape[0]:
             poses[k] = state[:3]
-        dx, dy = goal[0] - state[0], goal[1] - state[1]
+
+        seen = past[max(steps - pose_delay, 0) % HISTORY]
+        j = min(k, decisions - 1)
+        x, y = seen[0] + pose_noise[j, 0], seen[1] + pose_noise[j, 1]
+        yaw = seen[2] + pose_noise[j, 2]
+        if k == 0:
+            track[:, 0], track[:, 1] = x, y
+        else:
+            track[:3] = track[1:].copy()
+            track[3, 0], track[3, 1] = x, y
+        dx, dy = goal[0] - x, goal[1] - y
         distance = math.hypot(dx, dy)
-        if status == RUNNING and distance < ARRIVE_DISTANCE \
-                and math.hypot(state[3], state[4]) < ARRIVE_SPEED:
+        if distance < best_distance - policy.STUCK_DISTANCE:
+            best_distance, best_at = distance, k
+        if status == RUNNING and arrived(track, goal[0], goal[1]):
             status = ARRIVED
+        elif status == RUNNING and (k - best_at) * policy.PERIOD >= policy.STUCK_TIME:
+            status = GAVE_UP
         if status != RUNNING or k == decisions:
             break
 
@@ -198,65 +222,82 @@ def _episode(weights, bounds, boxes, cyls, start, goal, dyn, noise, body, sensor
               ranges)
         for i in range(rays):
             ranges[i] += noise[k, i]
-        c, s = math.cos(state[2]), math.sin(state[2])
-        vx, vy = decide(weights, ranges, -math.pi, 2 * math.pi / rays, lidar_x, hull_radius,
-                        range_min, c * dx + s * dy, -s * dx + c * dy, state[3], state[4])
-        jerk += math.hypot(vx - old_vx, vy - old_vy)
+        c, s = math.cos(yaw), math.sin(yaw)
+        new[0], new[1], new[2] = decide(
+            weights, ranges, -math.pi, 2 * math.pi / rays, lidar_x, hull_radius, range_min,
+            c * dx + s * dy, -s * dx + c * dy, old)
+        jerk += (abs(new[0] - old[0]) + abs(new[1] - old[1]) + abs(new[2] - old[2])) / 3
         for i in range(STEPS_PER_DECISION):
-            late = i < delay      # lệnh mới chưa tới bánh
-            _step(state, old_vx if late else vx, old_vy if late else vy, 0.0, dyn, body)
-            gap = clearance_at(bounds, boxes, cyls, state[0], state[1]) - hull_radius
+            _step(state, old if i < command_delay else new, dyn, body)  # lệnh mới có thể chưa tới bánh
             steps += 1
+            past[steps % HISTORY] = state[:3]
+            turned += abs(state[5]) * DT
+            spins = abs(state[5]) > TURN_LIMIT
+            spinning += spins
+            fast += spins or math.hypot(state[3], state[4]) > SPEED_LIMIT
+            gap = clearance_at(bounds, boxes, cyls, state[0], state[1]) - hull_radius
             close += gap < CLOSE
             if gap < 0:
                 status = CRASHED
                 break
-        old_vx, old_vy = vx, vy
+        old[:] = new
         k += 1
 
     for i in range(k + 1, poses.shape[0]):
         poses[i] = state[:3]
     distance = math.hypot(goal[0] - state[0], goal[1] - state[1])
-    return (status, steps * DT, distance / first_distance, close / max(steps, 1), jerk / max(k, 1))
+    n = max(steps, 1)
+    return (status, steps * DT, distance / first_distance, close / n, jerk / max(k, 1), turned,
+            fast / n, spinning / n)
 
 
 @njit
-def _score(status, time, remaining, close, jerk, seconds, reachable):
+def penalty(close, jerk, turned, fast):
+    return min(0.8, 0.3 * close + 0.2 * jerk + 0.3 * min(turned / math.pi, 1.0) + 0.5 * fast)
+
+
+@njit
+def score(status, time, remaining, lost, seconds, reachable):
+    """Điểm một lượt; lost là penalty(). Không tới được B thì chỉ cần đừng va chạm."""
     if not reachable:
         return -1.0 if status == CRASHED else 0.0
     if status == ARRIVED:
-        return 2 + (1 - time / seconds) - 0.3 * close - 0.2 * jerk
+        return 2 + (1 - time / seconds) - lost
     if status == CRASHED:
         return -1 + 0.5 * (1 - min(remaining, 1.0))
-    return 1 - min(remaining, 1.5) - 0.3 * close
+    return 1 - min(remaining, 1.5) - lost
 
 
 @njit(parallel=True)
-def _evaluate(pop, rooms, boxes, cyls, start, goal, dyn, reachable, noise, body, sensor, seconds,
-              fitness, status, time):
-    people, tasks = fitness.shape
+def _evaluate(pop, rooms, boxes, cyls, start, goal, dyn, reachable, noise, pose_noise, body, sensor,
+              seconds, out, status):
+    people, tasks = status.shape
     # Đi theo đề trước, cá thể sau, để việc nặng nhẹ chia đều cho các luồng.
     for job in prange(people * tasks):
         p, s = job % people, job // people
-        end, t, remaining, close, jerk = _episode(
-            pop[p], rooms[s], boxes[s], cyls[s], start[s], goal[s], dyn[s], noise[s], body, sensor,
-            np.empty((0, 3)))
+        end, t, remaining, close, jerk, turned, fast, spinning = _episode(
+            pop[p], rooms[s], boxes[s], cyls[s], start[s], goal[s], dyn[s], noise[s], pose_noise[s],
+            body, sensor, np.empty((0, 3)))
         status[p, s] = end
-        time[p, s] = t
-        fitness[p, s] = _score(end, t, remaining, close, jerk, seconds, reachable[s])
+        lost = penalty(close, jerk, turned, fast)
+        out[0, p, s] = score(end, t, remaining, lost, seconds, reachable[s])
+        out[1, p, s], out[2, p, s], out[3, p, s], out[4, p, s] = t, turned, fast, spinning
 
 
 @njit(parallel=True)
-def _trace(pop, bounds, boxes, cyls, start, goal, dyn, noise, body, sensor, poses, status):
+def _trace(pop, bounds, boxes, cyls, start, goal, dyn, noise, pose_noise, body, sensor, poses,
+           status):
     for p in prange(pop.shape[0]):
-        status[p] = _episode(pop[p], bounds, boxes, cyls, start, goal, dyn, noise, body, sensor,
-                             poses[p])[0]
+        status[p] = _episode(pop[p], bounds, boxes, cyls, start, goal, dyn, noise, pose_noise, body,
+                             sensor, poses[p])[0]
 
 
-def _lidar_noise(robot, seed, index, decisions):
-    """Nhiễu chỉ phụ thuộc seed và số thứ tự đề: mọi cá thể gặp cùng một nhiễu."""
+def _noise(robot, seed, index, decisions):
+    """(nhiễu lidar, sai số tọa độ). Chỉ phụ thuộc seed và số thứ tự đề: mọi cá thể gặp như nhau."""
     rng = np.random.default_rng([seed, index])
-    return robot.range_noise * rng.standard_normal((decisions, TRAIN_RAYS), dtype=np.float32)
+    rays = robot.range_noise * rng.standard_normal((decisions, TRAIN_RAYS), dtype=np.float32)
+    metres, radians = POSE_NOISE
+    return rays, rng.standard_normal((decisions, 3)) * [metres, metres, radians]
 
 
 def _sensor(robot):
@@ -267,11 +308,13 @@ def evaluate(pop, scenarios, robot, seconds=20.0, seed=0):
     """Cho mọi cá thể chạy mọi đề. Robot đi xuyên qua nhau nên điểm không phụ thuộc cả đàn."""
     decisions = round(seconds / policy.PERIOD)
     shape = (len(pop), len(scenarios.goal))
-    fitness, time, status = np.empty(shape), np.empty(shape), np.empty(shape, np.int64)
-    noise = np.stack([_lidar_noise(robot, seed, i, decisions) for i in range(shape[1])])
-    _evaluate(np.ascontiguousarray(pop, float), *scenarios, noise, body_constants(robot),
-              _sensor(robot), seconds, fitness, status, time)
-    return Result(fitness, status == ARRIVED, status == CRASHED, time)
+    out, status = np.empty((5, *shape)), np.empty(shape, np.int64)
+    noise, pose_noise = (np.stack(a) for a in zip(
+        *(_noise(robot, seed, i, decisions) for i in range(shape[1]))))
+    _evaluate(np.ascontiguousarray(pop, float), *scenarios, noise, pose_noise,
+              body_constants(robot), _sensor(robot), seconds, out, status)
+    fitness, time, turned, fast, spinning = out
+    return Result(fitness, status == ARRIVED, status == CRASHED, time, turned, fast, spinning)
 
 
 def trace(pop, scenarios, index, robot, seconds=20.0, seed=0):
@@ -279,6 +322,6 @@ def trace(pop, scenarios, index, robot, seconds=20.0, seed=0):
     decisions = round(seconds / policy.PERIOD)
     poses, status = np.empty((len(pop), decisions + 1, 3)), np.empty(len(pop), np.int64)
     task = [column[index] for column in scenarios[:-1]]
-    _trace(np.ascontiguousarray(pop, float), *task, _lidar_noise(robot, seed, index, decisions),
+    _trace(np.ascontiguousarray(pop, float), *task, *_noise(robot, seed, index, decisions),
            body_constants(robot), _sensor(robot), poses, status)
     return poses, status

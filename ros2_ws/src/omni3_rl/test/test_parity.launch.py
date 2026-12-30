@@ -13,7 +13,7 @@ SRC = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(SRC / 'omni3_rl'), str(SRC / 'omni3_sim' / 'test')]
 
 from sim_harness import (  # noqa: E402
-    SimProbe, _delta, isolate, leftover_processes, sim_launch)
+    SimProbe, _delta, isolate, leftover_processes, sim_launch, wrap)
 
 from omni3_rl import sim  # noqa: E402
 from omni3_rl.robot_model import load_robot  # noqa: E402
@@ -28,16 +28,20 @@ def generate_test_description():
 
 class TimedProbe(SimProbe):
 
-    def pulse(self, *cmd, seconds):
-        """Như drive(), cho cả xung ngắn; trả về quãng dời và số giây lệnh thật sự có hiệu lực."""
+    def pulse(self, u, seconds):
+        """Như drive(), cho cả xung ngắn; trả về (quãng dời, độ dài đường đi, góc đã xoay, số giây lệnh thật
+        sự có hiệu lực)."""
         before, start = self.pose(), self.now()
         while self.now() < start + seconds:
-            self.send(*cmd)
+            self.send(u)
             self.sleep_sim(0.05)
         ran = self.now() - start
-        self.send(0, 0, 0)
+        self.send([0, 0, 0])
         self.sleep_sim(0.7)
-        return _delta(before, self.pose()), ran
+        track = [p for p in list(self._truth) if p.t >= before.t]
+        steps = list(zip(track, track[1:]))
+        return (_delta(before, self.pose()), sum(math.hypot(b.x - a.x, b.y - a.y) for a, b in steps),
+                sum(abs(wrap(b.yaw - a.yaw)) for a, b in steps), ran)
 
 
 class TestParity(unittest.TestCase):
@@ -73,30 +77,33 @@ class TestParity(unittest.TestCase):
 
     def test_1_scan_matches_gazebo(self):
         self.assert_same_scan()
-        self.probe.drive(0.3, 0.2, 0.6, seconds=1.5)  # chỗ khác, xe quay góc khác
+        self.probe.drive([0.4, -0.2, 0.15], seconds=1.5)  # chỗ khác, xe quay góc khác
         self.assert_same_scan()
 
-    def compare_motion(self, cmd, seconds):
-        gazebo, ran = self.probe.pulse(*cmd, seconds=seconds)
-        light = sim.drive(self.robot, *cmd, ran)
-        error = math.dist(gazebo[:2], light[:2])
-        print(f'{cmd} {ran:.3f} s: Gazebo ({gazebo[0]:.4f}, {gazebo[1]:.4f}), '
-              f'mô phỏng nhẹ ({light[0]:.4f}, {light[1]:.4f}), lệch {error * 1000:.1f} mm')
-        return error, math.hypot(*gazebo[:2])
+    def compare_motion(self, u, seconds):
+        """(lệch vị trí, lệch góc, đường đi, góc đã xoay)."""
+        gazebo, path, turned, ran = self.probe.pulse(u, seconds)
+        light = sim.drive(self.robot, u, ran)
+        off, twist = math.dist(gazebo[:2], light[:2]), abs(wrap(gazebo[2] - light[2]))
+        print(f'{u} {ran:.3f} s: Gazebo ({gazebo[0]:.3f}, {gazebo[1]:.3f}, {gazebo[2]:.3f}), '
+              f'mô phỏng nhẹ ({light[0]:.3f}, {light[1]:.3f}, {wrap(light[2]):.3f}), '
+              f'lệch {off * 1000:.1f} mm {math.degrees(twist):.2f}°')
+        return off, twist, path, turned
 
     def test_2_motion_matches_gazebo(self):
-        for cmd in [(0.4, 0, 0), (-0.4, 0, 0), (0, 0.4, 0), (-0.3, -0.3, 0)]:
-            with self.subTest(cmd=cmd):
-                error, path = self.compare_motion(cmd, 2.0)
-                self.assertGreater(path, 0.6)
-                self.assertLessEqual(error, 0.01 + 0.05 * path)
+        for u in ([0.4, -0.4, 0], [-0.4, 0.4, 0], [-0.25, -0.25, 0.5], [0.2, 0.2, 0.2],
+                  [0.4, 0, 0]):
+            with self.subTest(u=u):
+                off, twist, path, turned = self.compare_motion(u, 2.0)
+                self.assertGreater(path + turned, 0.6)
+                self.assertLessEqual(off, 0.01 + 0.05 * path)
+                self.assertLessEqual(twist, 0.05 + 0.05 * turned)
 
     def test_3_short_pulse_matches_gazebo(self):
         # Tăng tốc và phanh chiếm gần hết quãng đường, nên sai khối lượng hay lực là lộ ra.
-        for cmd in [(0.5, 0, 0), (0, -0.5, 0), (-0.5, 0, 0)]:
-            with self.subTest(cmd=cmd):
-                error, _ = self.compare_motion(cmd, 0.5)
-                self.assertLessEqual(error, 0.02)
+        for u in ([0.5, -0.5, 0], [0.3, 0.3, -0.6], [-0.5, 0.5, 0]):
+            with self.subTest(u=u):
+                self.assertLessEqual(self.compare_motion(u, 0.5)[0], 0.02)
 
 
 @launch_testing.post_shutdown_test()

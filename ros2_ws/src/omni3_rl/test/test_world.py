@@ -93,9 +93,14 @@ def test_dynamics_are_randomized_only_on_request(robot):
     d = sample(np.random.default_rng(3), 1000, robot).dyn
     assert (d[:, 0] / robot.mass).min() < 0.85 and (d[:, 0] / robot.mass).max() > 1.25
     assert d[:, 1] / robot.izz == pytest.approx(d[:, 0] / robot.mass)
+    assert d.shape == (1000, 10)
     assert 0.5 <= d[:, 2].min() and d[:, 2].max() <= 0.9
-    assert 22.5 <= d[:, 3].min() and d[:, 3].max() <= 29.32
-    assert set(d[:, 5]) == set(range(11))
+    wheels = d[:, 3:6]               # ba bánh nhanh chậm khác nhau, mỗi bánh lệch tối đa 5%
+    assert 22.5 * 0.95 <= wheels.min() and wheels.max() <= 29.3 * 1.05
+    assert 1.05 < (wheels.max(axis=1) / wheels.min(axis=1)).max() <= 1.05 / 0.95
+    assert set(d[:, 7]) == set(range(11))           # lệnh trễ 0-0,1 s
+    assert set(d[:, 8]) == set(range(10, 31))       # tọa độ trễ 0,1-0,3 s
+    assert 0 <= d[:, 9].min() < 0.01 and 0.14 < d[:, 9].max() <= 0.15
     fixed = sample(np.random.default_rng(3), 10, robot, randomize=False).dyn
     assert (fixed == fixed[0]).all() and fixed[0, 0] == robot.mass
 

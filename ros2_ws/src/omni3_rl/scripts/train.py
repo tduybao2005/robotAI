@@ -93,7 +93,7 @@ def evolve(args, robot):
                         note += '  <- quán quân mới'
 
                 best, mean = float(fitness.max()), float(fitness.mean())
-                pop = ga.next_generation(pop, fitness, generation, rng)
+                pop = ga.next_generation(pop, fitness, generation / max(args.generations - 1, 1), rng)
                 seconds = time.perf_counter() - began
                 log.writerow([generation, f'{best:.4f}', f'{mean:.4f}', *scores, f'{seconds:.2f}'])
                 f.flush()

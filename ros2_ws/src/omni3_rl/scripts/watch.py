@@ -27,7 +27,8 @@ SPEED = 2                         # phát nhanh gấp đôi
 PAUSE = 1.0                       # s, dừng lại nhìn kết quả mỗi lượt
 
 FLOOR, WALL, OBSTACLE = (245, 245, 242), (60, 60, 65), (150, 140, 125)
-COLORS = {sim.RUNNING: (150, 150, 155), sim.ARRIVED: (40, 160, 70), sim.CRASHED: (210, 50, 45)}
+COLORS = {sim.RUNNING: (150, 150, 155), sim.ARRIVED: (40, 160, 70), sim.CRASHED: (210, 50, 45),
+          sim.GAVE_UP: (225, 140, 30)}
 CHAMPION = (30, 90, 220)
 TEXT = (30, 30, 30)
 
@@ -137,7 +138,7 @@ class Window:
                                self.pixel(x, y), radius, 0 if champion else 2)
         for name, point in (('A', self.task.start[0]), ('B', self.task.goal[0])):
             at = self.pixel(*point[:2])
-            pygame.draw.circle(screen, TEXT, at, sim.ARRIVE_DISTANCE * SCALE, 2)
+            pygame.draw.circle(screen, TEXT, at, policy.ARRIVE_DISTANCE * SCALE, 2)
             text = self.font.render(name, True, TEXT)
             screen.blit(text, text.get_rect(center=at))
 

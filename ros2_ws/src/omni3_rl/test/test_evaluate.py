@@ -10,10 +10,20 @@ from omni3_rl.world import Scenarios, gazebo_room, make_room, sample
 EMPTY = make_room((-3, 3, -3, 3), [], [])
 
 
-def scenario(robot, room, start, goal, reachable=True):
+def scenario(robot, room, start, goal, reachable=True, pose_delay=None):
+    dyn = np.array(sim.nominal_dynamics(robot), float)
+    if pose_delay is not None:
+        dyn[8] = round(pose_delay / sim.DT)
     return Scenarios(*(np.array([v]) for v in (
-        *room, np.array(start, float), np.array(goal, float),
-        np.array(sim.nominal_dynamics(robot), float), reachable)))
+        *room, np.array(start, float), np.array(goal, float), dyn, reachable)))
+
+
+def constant(*u):
+    """Mạng luôn ra đúng ba lệnh này, không nhìn gì."""
+    w = np.zeros(policy.N_PARAMS)
+    first = policy.N_HIDDEN * (policy.N_INPUTS + 1) + policy.N_HIDDEN
+    w[first::policy.N_HIDDEN + 1] = np.arctanh(u)
+    return w[None]
 
 
 @pytest.fixture(scope='module')
@@ -28,7 +38,7 @@ def same(a, b):
 def test_same_seed_same_result(robot, crowd):
     s = sample(np.random.default_rng(1), 6, robot)
     a = sim.evaluate(crowd, s, robot, seed=3)
-    assert a.fitness.shape == a.success.shape == a.collision.shape == a.time.shape == (40, 6)
+    assert all(column.shape == (40, 6) for column in a)
     assert same(a, sim.evaluate(crowd, s, robot, seed=3))
     threads = get_num_threads()
     set_num_threads(1)
@@ -52,7 +62,7 @@ def test_arrives_from_any_heading(robot, straight):
     r = sim.evaluate(straight[None], s, robot)
     assert r.success.all() and not r.collision.any()
     distance = np.hypot(*(s.goal - s.start[:, :2]).T)
-    assert (r.time[0] > (distance - 0.1) / 0.5).all() and (r.time[0] < 20).all()
+    assert (r.time[0] > (distance - 0.15) / 0.98).all() and (r.time[0] < 20).all()
 
 
 def test_fitness_order(robot, straight):
@@ -66,7 +76,7 @@ def test_fitness_order(robot, straight):
     assert (arrived.collision.item(), timeout.collision.item(), crashed.collision.item()) == (0, 0, 1)
     assert arrived.fitness.item() > timeout.fitness.item() > crashed.fitness.item()
     t = arrived.time.item()
-    assert 2 + (1 - t / 20) - 0.05 < arrived.fitness.item() <= 2 + (1 - t / 20)
+    assert 2 + (1 - t / 20) - 0.2 < arrived.fitness.item() < 2 + (1 - t / 20)
     assert timeout.fitness.item() == pytest.approx(0, abs=1e-9)   # đứng yên: d_cuối = d_đầu
     # Xe chạm hộp khi tâm cách mặt hộp một hull_radius: đã đi 0.8 - hull của 1.8 m.
     went = (0.8 - robot.hull_radius) / 1.8
@@ -85,6 +95,76 @@ def test_unreachable_goal_rewards_not_crashing(robot, straight):
     assert sim.evaluate(pop, s, robot).fitness[:, 0].tolist() == [0, -1]
 
 
+def test_arrived_always_beats_timeout():
+    worst = sim.penalty(close=1.0, jerk=2.0, turned=100.0, fast=1.0)
+    assert worst == pytest.approx(0.8)
+    slowest = sim.score(sim.ARRIVED, 20.0, 0.1, worst, 20.0, True)
+    luckiest = sim.score(sim.RUNNING, 20.0, 0.0, 0.0, 20.0, True)
+    assert slowest == pytest.approx(1.2) and luckiest == pytest.approx(1.0)
+    assert sim.score(sim.GAVE_UP, 12.0, 0.3, 0.1, 20.0, True) == \
+        sim.score(sim.RUNNING, 20.0, 0.3, 0.1, 20.0, True) == pytest.approx(0.6)
+
+
+def test_penalty_terms():
+    assert sim.penalty(0.0, 0.0, 0.0, 0.0) == 0
+    assert sim.penalty(0.5, 0.0, 0.0, 0.0) == pytest.approx(0.15)
+    assert sim.penalty(0.0, 0.5, 0.0, 0.0) == pytest.approx(0.1)
+    assert sim.penalty(0.0, 0.0, math.pi / 2, 0.0) == pytest.approx(0.15)
+    assert sim.penalty(0.0, 0.0, 5.0, 0.0) == pytest.approx(0.3)
+    assert sim.penalty(0.0, 0.0, 0.0, 0.5) == pytest.approx(0.25)
+
+
+def test_spinning_costs(robot):
+    # Cả hai đứng nguyên một chỗ tới lúc bỏ cuộc, chỉ khác là một xe tự xoay.
+    s = scenario(robot, EMPTY, (0, 0, 0), (2, 0))
+    still = sim.evaluate(np.zeros((1, policy.N_PARAMS)), s, robot)
+    spinning = sim.evaluate(constant(0.2, 0.2, 0.2), s, robot)
+    assert still.turned.item() == 0 and still.fitness.item() == pytest.approx(0, abs=1e-9)
+    assert spinning.fitness.item() == pytest.approx(-0.3, abs=0.01)
+    poses, _ = sim.trace(constant(0.2, 0.2, 0.2), s, 0, robot)
+    angle = np.abs(np.diff(poses[0, :, 2])).sum()
+    assert angle > 12 and spinning.turned.item() == pytest.approx(angle, abs=1e-6)
+
+
+def test_fast_counts_speed_and_turning(robot):
+    s = scenario(robot, EMPTY, (-2.5, 0, 0), (2.5, 0))
+    for u, fast, spinning in [((0.4, -0.4, 0), 0, 0), ((0.8, -0.8, 0), 1, 0), ((0.4, 0.4, 0.4), 1, 1),
+                              ((0.2, 0.2, 0.2), 0, 0)]:
+        r = sim.evaluate(constant(*u), s, robot)
+        # Lúc tăng tốc chưa tính là nhanh.
+        assert r.fast.item() == pytest.approx(fast, abs=0.12), u
+        assert r.spinning.item() == pytest.approx(spinning, abs=0.12), u
+
+
+def test_pose_delay_is_applied(robot, monkeypatch):
+    # Mạng chạy 0,39 m/s về +x và dừng khi THẤY còn cách B 0,5 m. Thấy trễ thì dừng trễ.
+    monkeypatch.setattr(sim, 'POSE_NOISE', (0.0, 0.0))
+    w = np.zeros(policy.N_PARAMS)
+    w[policy.DISTANCE], w[policy.N_INPUTS] = 1000.0, -500.0      # nơ ron ẩn 0: ±1 quanh 0,5 m
+    for output, sign in ((0, 1), (1, -1)):
+        row = policy.N_HIDDEN * (policy.N_INPUTS + 1) + output * (policy.N_HIDDEN + 1)
+        w[row] = w[row + policy.N_HIDDEN] = sign * np.arctanh(0.4) / 2
+    stopped = []
+    for delay in (0.0, 0.3):
+        poses, _ = sim.trace(w[None], scenario(robot, EMPTY, (-1, 0, 0), (1, 0), pose_delay=delay),
+                             0, robot)
+        stopped.append(poses[0, -1, 0])
+    assert 0.5 <= stopped[0] < 0.6
+    assert stopped[1] - stopped[0] == pytest.approx(0.3 * 0.393, abs=0.01)
+
+
+def test_gives_up_after_10s_without_progress(robot):
+    s = scenario(robot, EMPTY, (-2.5, 0, 0), (2.5, 0))
+    still = sim.evaluate(np.zeros((1, policy.N_PARAMS)), s, robot)
+    assert still.time.item() == pytest.approx(10.0)
+    assert not still.success.item() and not still.collision.item()
+    assert sim.trace(np.zeros((1, policy.N_PARAMS)), s, 0, robot)[1].tolist() == [sim.GAVE_UP]
+    # Chậm nhưng vẫn tới gần dần thì không được bỏ cuộc.
+    slow = constant(0.15, -0.15, 0)
+    assert sim.evaluate(slow, s, robot).time.item() == pytest.approx(20.0)
+    assert sim.trace(slow, s, 0, robot)[1].tolist() == [sim.RUNNING]
+
+
 def test_trace_shows_the_same_run(robot, straight):
     s = sample(np.random.default_rng(5), 8, robot)
     pop = np.stack([straight, np.zeros(policy.N_PARAMS)])
@@ -93,9 +173,10 @@ def test_trace_shows_the_same_run(robot, straight):
     for i in range(8):
         poses, status = sim.trace(pop, s, i, robot, seconds=20.0, seed=1)
         assert poses.shape == (2, 201, 3)
-        assert status.tolist() == [1 if result.success[0, i] else 2 if result.collision[0, i] else 0,
-                                   0]
+        assert (status[0] == sim.ARRIVED) == result.success[0, i]
+        assert (status[0] == sim.CRASHED) == result.collision[0, i]
+        assert status[1] == sim.GAVE_UP
         assert (poses[:, 0] == s.start[i]).all()
         assert np.hypot(*(poses[1, -1, :2] - s.start[i, :2])) < 1e-9
-        if status[0] == 1:
-            assert math.dist(poses[0, -1, :2], s.goal[i]) < 0.10
+        if status[0] == sim.ARRIVED:     # mạng chỉ biết tọa độ đo được, có trễ và sai số
+            assert math.dist(poses[0, -1, :2], s.goal[i]) < 0.15

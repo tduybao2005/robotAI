@@ -7,20 +7,22 @@ import pytest
 from omni3_rl import policy, sim
 
 HULL, LIDAR_X, RANGE_MIN = 0.1256, 0.0862, 0.05
+SECTORS = slice(0, policy.N_SECTORS)
+STILL = (0.0, 0.0, 0.0)
 
 
-def observe(points=(), goal=(2.0, 0.0), velocity=(0.0, 0.0), ranges=None):
+def observe(points=(), goal=(2.0, 0.0), last=STILL, ranges=None):
     """Mạng thấy gì khi quanh xe có các điểm vật cản cho trước (tọa độ thân xe)."""
     out = np.empty(policy.N_INPUTS)
     if ranges is not None:
         policy.observe(np.array(ranges, float), -math.pi, 2 * math.pi / len(ranges), LIDAR_X, HULL,
-                       RANGE_MIN, *goal, *velocity, out)
+                       RANGE_MIN, *goal, last, out)
         return out
     total = np.zeros(policy.N_INPUTS)
     for x, y in points or [(100.0, 0.0)]:
         policy.observe(np.array([math.hypot(x - LIDAR_X, y)]), math.atan2(y, x - LIDAR_X), 0.0,
-                       LIDAR_X, HULL, RANGE_MIN, *goal, *velocity, out)
-        total = np.concatenate([np.maximum(total, out)[:policy.N_SECTORS], out[policy.N_SECTORS:]])
+                       LIDAR_X, HULL, RANGE_MIN, *goal, last, out)
+        total = np.concatenate([np.maximum(total, out)[SECTORS], out[policy.N_SECTORS:]])
     return total
 
 
@@ -29,11 +31,11 @@ def polar(r, deg):
 
 
 def test_size():
-    assert (policy.N_INPUTS, policy.N_HIDDEN, policy.N_PARAMS) == (23, 16, 418)
+    assert (policy.N_INPUTS, policy.N_HIDDEN, policy.N_OUTPUTS, policy.N_PARAMS) == (25, 16, 3, 467)
 
 
 def test_only_needs_math_and_numpy():
-    # Chạy được trên Pi 4 không có numba.
+    # Chạy được trên máy không có numba.
     names = set()
     for node in ast.walk(ast.parse(open(policy.__file__).read())):
         if isinstance(node, ast.Import):
@@ -43,40 +45,33 @@ def test_only_needs_math_and_numpy():
     assert names == {'math', 'numpy'}
 
 
-@pytest.mark.parametrize('deg', range(0, 360, 45))
-def test_sector_zero_points_at_goal(deg):
-    # Lidar lệch tâm 8,6 cm: vật cản ở đúng hướng B nhìn từ TÂM XE phải rơi vào hướng số 0.
-    seen = observe([polar(0.4, deg)], goal=polar(2.0, deg))[:policy.N_SECTORS]
-    assert seen[0] > 0
-    assert (seen[1:] == 0).all()
-
-
-def test_sectors_go_counterclockwise_from_goal():
-    for k in range(policy.N_SECTORS):
-        seen = observe([polar(0.5, 30 + 18 * k)], goal=polar(2.0, 30))[:policy.N_SECTORS]
-        assert np.flatnonzero(seen).tolist() == [k]
+@pytest.mark.parametrize('deg,sector', [(60, 0), (-60, 6), (180, 12), (0, 3), (40, 1), (80, 17)])
+def test_sectors_start_at_wheel_1_clockwise(deg, sector):
+    # Lidar lệch tâm 8,6 cm: hướng tính từ TÂM XE, không phải từ lidar.
+    seen = observe([polar(0.4, deg)])[SECTORS]
+    assert np.flatnonzero(seen).tolist() == [sector]
 
 
 def test_clearance_is_measured_from_hull():
-    assert observe([(HULL + 0.5, 0)])[0] == pytest.approx(0.5, abs=0.01)
-    assert observe([(HULL + 1.1, 0)])[0] == 0
-    assert observe([(HULL - 0.01, 0)])[0] == 1
+    assert observe([(HULL + 0.5, 0)])[3] == pytest.approx(0.5, abs=0.01)
+    assert observe([(HULL + 1.1, 0)])[3] == 0
+    assert observe([(HULL - 0.01, 0)])[3] == 1
 
 
 def test_nearest_obstacle_in_a_sector_wins():
-    assert observe([polar(HULL + 0.2, 3), polar(HULL + 0.7, -3)])[0] == pytest.approx(0.8)
+    assert observe([polar(HULL + 0.2, 3), polar(HULL + 0.7, -3)])[3] == pytest.approx(0.8)
 
 
 @pytest.mark.parametrize('bad', [math.inf, math.nan, 0.0])
-def test_no_return_means_free(bad):
-    assert (observe(ranges=[bad] * 500)[:policy.N_SECTORS] == 0).all()
+def test_bad_ranges(bad):
+    assert (observe(ranges=[bad] * 500)[SECTORS] == 0).all()
 
 
 def test_minus_inf_means_closer_than_range_min():
     ranges = [math.inf] * 500
-    ranges[250] = -math.inf          # thẳng trước mặt
+    ranges[250] = -math.inf          # thẳng trước lidar
     # Vật ở cách lidar 5 cm, tức cách mép xe chừng 1 cm.
-    assert observe(ranges=ranges)[0] == pytest.approx(1 - (LIDAR_X + 0.05 - HULL), abs=1e-6)
+    assert observe(ranges=ranges)[3] == pytest.approx(1 - (LIDAR_X + 0.05 - HULL), abs=1e-6)
 
 
 def test_distance_saturates_at_one_meter():
@@ -84,45 +79,77 @@ def test_distance_saturates_at_one_meter():
     assert observe(goal=(3.0, 4.0))[policy.DISTANCE] == 1
 
 
-def test_velocity_is_relative_to_goal_direction():
-    seen = observe(goal=(0.0, 2.0), velocity=(0.1, 0.25))
-    assert seen[-2:] == pytest.approx([0.5, -0.2])  # dọc về B; ngang, dương là bên trái
+@pytest.mark.parametrize('deg,sides', [
+    (60, (1, -0.5, -0.5)), (-60, (-0.5, 1, -0.5)), (180, (-0.5, -0.5, 1)), (0, (0.5, 0.5, -1))])
+def test_goal_towards_each_wheel(deg, sides):
+    seen = observe(goal=polar(2.0, deg))
+    assert seen[policy.GOAL_SIDE:policy.GOAL_SIDE + 3] == pytest.approx(sides)
+
+
+def test_last_command_is_an_input():
+    assert observe(last=(0.1, -0.2, 0.3))[policy.LAST:].tolist() == [0.1, -0.2, 0.3]
 
 
 def random_case(rng):
     ranges = rng.uniform(0.05, 3, 100)
     ranges[rng.random(100) < 0.1] = rng.choice([math.inf, -math.inf, math.nan, 0.0])
     return (ranges, -math.pi, 2 * math.pi / 100, LIDAR_X, HULL, RANGE_MIN,
-            *rng.uniform(-2, 2, 2), *rng.uniform(-0.5, 0.5, 2))
+            *rng.uniform(-2, 2, 2), tuple(rng.uniform(-1, 1, 3)))
+
+
+def test_no_heading_or_position_input(robot):
+    # Dời và xoay cả xe lẫn phòng: mạng phải thấy y như cũ, vì nó không biết x, y hay góc xe.
+    from omni3_rl.world import gazebo_room, make_room
+    room = gazebo_room()
+    seen = []
+    for quarter in range(4):
+        def turn(x, y):
+            for _ in range(quarter):
+                x, y = -y, x
+            return x, y
+        shift = (3.0 * quarter, -2.0 * quarter)
+        corners = [turn(room.bounds[i], room.bounds[j]) for i in (0, 1) for j in (2, 3)]
+        xs, ys = zip(*corners)
+        swap = quarter % 2
+        moved = make_room(
+            (min(xs) + shift[0], max(xs) + shift[0], min(ys) + shift[1], max(ys) + shift[1]),
+            [(*np.add(turn(x, y), shift), *((hy, hx) if swap else (hx, hy)))
+             for x, y, hx, hy in room.boxes if hx > 0],
+            [(*np.add(turn(x, y), shift), r) for x, y, r in room.cyls if r > 0])
+        x, y = np.add(turn(0.2, 0.3), shift)
+        gx, gy = np.add(turn(1.0, 1.2), shift)
+        yaw = 0.4 + quarter * math.pi / 2
+        ranges = sim.scan(moved, x, y, yaw, robot)
+        c, s = math.cos(yaw), math.sin(yaw)
+        out = np.empty(policy.N_INPUTS)
+        policy.observe(ranges, -math.pi, 2 * math.pi / 500, LIDAR_X, HULL, RANGE_MIN,
+                       c * (gx - x) + s * (gy - y), -s * (gx - x) + c * (gy - y), STILL, out)
+        seen.append(out)
+    for other in seen[1:]:
+        assert other == pytest.approx(seen[0], abs=1e-9)
 
 
 def test_goal_at_robot_position_is_finite():
     rng = np.random.default_rng(0)
-    case = (*random_case(rng)[:6], 0.0, 0.0, 0.1, 0.1)
+    case = (*random_case(rng)[:6], 0.0, 0.0, STILL)
     assert np.isfinite(policy.decide(rng.normal(size=policy.N_PARAMS), *case)).all()
 
 
-def test_output_speed_never_exceeds_half_mps():
+def test_outputs_stay_in_range():
     rng = np.random.default_rng(1)
-    speeds = [math.hypot(*policy.decide(rng.normal(0, 10, policy.N_PARAMS), *random_case(rng)))
-              for _ in range(1000)]
-    assert max(speeds) <= 0.5 + 1e-9
-    assert max(speeds) > 0.49
+    u = np.array([policy.decide(rng.normal(0, 10, policy.N_PARAMS), *random_case(rng))
+                  for _ in range(1000)])
+    assert u.shape == (1000, 3)
+    assert np.abs(u).max() <= 1
+    assert (u.max(axis=0) > 0.99).all() and (u.min(axis=0) < -0.99).all()
 
 
-def test_turning_robot_and_world_together_changes_nothing():
-    # Xoay vật cản, B và vận tốc quanh tâm xe một góc: lệnh cũng xoay đúng góc đó.
-    rng = np.random.default_rng(2)
-    n, step = 100, 2 * math.pi / 100
-    for turn in (7, 25, 60):
-        w, ranges = rng.normal(size=policy.N_PARAMS), rng.uniform(0.2, 1.5, n)
-        goal, velocity = rng.uniform(-2, 2, 2), rng.uniform(-0.3, 0.3, 2)
-        c, s = math.cos(turn * step), math.sin(turn * step)
-        rotate = np.array([[c, -s], [s, c]])
-        a = policy.decide(w, ranges, -math.pi, step, 0.0, HULL, RANGE_MIN, *goal, *velocity)
-        b = policy.decide(w, np.roll(ranges, turn), -math.pi, step, 0.0, HULL, RANGE_MIN,
-                          *(rotate @ goal), *(rotate @ velocity))
-        assert b == pytest.approx(rotate @ a, abs=1e-9)
+@pytest.mark.parametrize('distance,speed,expected', [
+    (0.09, 0.0, True), (0.09, 0.1, True), (0.09, 0.3, False), (0.11, 0.0, False)])
+def test_arrived_needs_near_and_slow(distance, speed, expected):
+    # 4 tọa độ đo gần nhất, cách nhau 0,1 s, cái cuối là mới nhất; B ở (1, 2).
+    track = np.array([[1 + distance + speed * 0.1 * k, 2.0] for k in (3, 2, 1, 0)])
+    assert policy.arrived(track, 1.0, 2.0) is expected
 
 
 def test_python_and_numba_agree():
@@ -143,12 +170,15 @@ def test_save_and_load(tmp_path):
 
 
 def test_load_rejects_wrong_size(tmp_path):
-    np.savez(tmp_path / 'bad.npz', weights=np.zeros(100))
-    with pytest.raises(ValueError, match='418.*100'):
+    np.savez(tmp_path / 'bad.npz', weights=np.zeros(418))
+    with pytest.raises(ValueError, match='467.*418'):
         policy.load(tmp_path / 'bad.npz')
 
 
 def test_describe_lists_every_input_and_output():
     text = policy.describe()
-    for word in ('23', '16', '2', '418', 'Khoảng trống', 'Khoảng cách tới B', 'Vận tốc'):
-        assert word in text
+    for word in ('25', '16', '3', '467', '18 hướng', 'Khoảng cách tới B', 'phía bánh', 'vừa gửi',
+                 '/omni3/cmd_vel'):
+        assert word in text, word
+    for word in ('vx', 'vy', 'm/s'):
+        assert word not in text, word
