@@ -132,8 +132,18 @@ def test_wheel_contact_is_a_thin_line_at_the_middle():
 
 def test_lidar_is_on_x_axis():
     m = in_footprint('lidar_link')
-    assert m[:3, 3] == pytest.approx([0.092, 0, 0.0850], abs=1e-6)
+    assert m[:3, 3] == pytest.approx([0.0862, 0, 0.0850], abs=1e-6)
     assert m[:3, :3] == pytest.approx(np.eye(3), abs=1e-9)
+
+
+@pytest.mark.parametrize('name,gap', [('lidar_link', 0.006), ('pi_link', 0.012)])
+def test_outer_edge_sits_inside_the_plate(name, gap):
+    # Đo trên xe: mép ngoài lidar cách mép tròn của mica 6 mm, mép ngoài Pi cách 12 mm.
+    corners = visual_corners(name)[:, :2]
+    center = in_footprint(name)[:2, 3]
+    outward = center / np.linalg.norm(center)
+    assert 0.120 - (corners @ outward).max() == pytest.approx(gap, abs=1e-5)
+    assert np.linalg.norm(corners, axis=1).max() < 0.120
 
 
 def test_total_mass():

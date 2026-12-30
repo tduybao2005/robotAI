@@ -78,8 +78,7 @@ Những số này đang **ước lượng** từ ảnh hoặc từ linh kiện c
 | Sàn → đáy mica | 49.5 mm | `bracket.axis_to_base` = số đo − 29 mm |
 | Tổng cân nặng | 1.146 kg, **chưa có pin** | bù phần chênh vào `misc_mass` |
 | Mặt trên mica → vạch quét lidar | 31 mm | `lidar.scan_height` |
-| Tâm mica → tâm lidar | 92 mm | `lidar.x` |
-| Kích thước, vị trí hộp Pi | 93 × 63 × 28 mm | `pi.*` |
+| Kích thước hộp Pi, góc đặt quanh tâm mica | 93 × 63 × 28 mm, 125° | `pi.size`, `pi.angle`, `pi.yaw` |
 | Khối lượng mica | 215 g (tính từ thể tích) | `plate.mass` |
 | Bề dày ke L | 3 mm | `bracket.thickness` |
 | Động cơ: chiều dài, vị trí mặt trước | 60 mm, 85 mm từ tâm | `motor.length`, `motor.front_r` |

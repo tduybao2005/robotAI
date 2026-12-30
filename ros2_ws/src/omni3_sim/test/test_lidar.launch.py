@@ -53,9 +53,9 @@ class TestLidar(unittest.TestCase):
         self.assertAlmostEqual((stamps[-1] - stamps[0]) / 10, 0.1, delta=0.02)
 
     def test_2_sees_walls_in_the_right_directions(self):
-        # Robot ở gốc, yaw 0; lidar ở x = 0.092. Phòng không đối xứng nên lật hay xoay đều lộ ra.
+        # Robot ở gốc, yaw 0; lidar ở x = 0.0862. Phòng không đối xứng nên lật hay xoay đều lộ ra.
         s = self.fresh_scans(1)[0]
-        for deg, expected in [(0, 2.908), (90, 2.5), (180, 2.092), (-90, 1.5)]:
+        for deg, expected in [(0, 2.914), (90, 2.5), (180, 2.086), (-90, 1.5)]:
             with self.subTest(deg=deg):
                 i = round((math.radians(deg) - s.angle_min) / s.angle_increment)
                 rays = [s.ranges[(i + k) % len(s.ranges)] for k in range(-2, 3)]

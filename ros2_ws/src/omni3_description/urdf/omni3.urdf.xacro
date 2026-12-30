@@ -182,10 +182,13 @@
 
   <!-- ==================== Raspberry Pi 4 ==================== -->
 
+  <!-- Tâm mica -> tâm hộp Pi: lùi từ mép tròn vào edge_gap, rồi nửa bề rộng hộp. -->
+  <xacro:property name="pi_r" value="${p.plate.radius - p.pi.edge_gap - p.pi.size[1]/2}"/>
+
   <joint name="pi_joint" type="fixed">
     <parent link="base_link"/>
     <child link="pi_link"/>
-    <origin xyz="${p.pi.r*cos(radians(p.pi.angle))} ${p.pi.r*sin(radians(p.pi.angle))} ${plate_top + p.pi.size[2]/2}"
+    <origin xyz="${pi_r*cos(radians(p.pi.angle))} ${pi_r*sin(radians(p.pi.angle))} ${plate_top + p.pi.size[2]/2}"
             rpy="0 0 ${radians(p.pi.yaw)}"/>
   </joint>
 
@@ -205,7 +208,7 @@
   <joint name="lidar_joint" type="fixed">
     <parent link="base_link"/>
     <child link="lidar_link"/>
-    <origin xyz="${p.lidar.x} 0 ${plate_top + p.lidar.scan_height}"/>
+    <origin xyz="${p.plate.radius - p.lidar.edge_gap - p.lidar.size/2} 0 ${plate_top + p.lidar.scan_height}"/>
   </joint>
 
   <link name="lidar_link">

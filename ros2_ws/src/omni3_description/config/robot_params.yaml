@@ -46,7 +46,7 @@ lidar:                        # RPLIDAR C1
   size: 0.0556
   height: 0.0413
   mass: 0.110
-  x: 0.092                    # [ƯỚC LƯỢNG]
+  edge_gap: 0.006             # mép ngoài -> mép tròn của mica (nằm lọt trong)
   scan_height: 0.031          # [ƯỚC LƯỢNG] mặt trên mica -> mặt phẳng quét
   range_min: 0.05
   range_max: 12.0
@@ -56,9 +56,9 @@ lidar:                        # RPLIDAR C1
 
 pi:                           # Raspberry Pi 4 trong hộp tản nhiệt
   size: [0.093, 0.063, 0.028] # [ƯỚC LƯỢNG]
-  r: 0.082                    # [ƯỚC LƯỢNG]
+  edge_gap: 0.012             # mép ngoài -> mép tròn của mica (nằm lọt trong)
   angle: 125                  # [ƯỚC LƯỢNG]
-  yaw: 35                     # [ƯỚC LƯỢNG]
+  yaw: 35                     # [ƯỚC LƯỢNG] angle - 90: cạnh dài song song mép mica
   mass: 0.12                  # [ƯỚC LƯỢNG]
 
 misc_mass: 0.08               # [ƯỚC LƯỢNG] module hạ áp, dây, ốc. Gắn pin thì cộng vào đây.
