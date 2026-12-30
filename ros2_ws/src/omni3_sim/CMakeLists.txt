@@ -4,6 +4,7 @@ project(omni3_sim NONE)
 find_package(ament_cmake REQUIRED)
 
 install(DIRECTORY config launch urdf worlds DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/teleop DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)

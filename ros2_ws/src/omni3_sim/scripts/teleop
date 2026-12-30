@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Lái omni3 bằng bàn phím: ros2 run omni3_sim teleop
+# Giữ Shift + J/L để đi ngang. use_sim_time bắt buộc phải bật, nếu không lệnh không hết hạn.
+exec ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args \
+  -p use_sim_time:=true -p stamped:=true -p frame_id:=base_footprint \
+  -p speed:=0.2 -p turn:=1.0

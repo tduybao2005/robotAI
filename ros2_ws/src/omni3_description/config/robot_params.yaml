@@ -4,8 +4,8 @@
 
 plate:                        # miếng mica
   radius: 0.120
-  thickness: 0.003            # [ƯỚC LƯỢNG]
-  mass: 0.15                  # [ƯỚC LƯỢNG]
+  thickness: 0.0045
+  mass: 0.215                 # [ƯỚC LƯỢNG] thể tích x 1190 kg/m³
 
 notch:                        # khe chữ nhật cho bánh, ở 60°, 180°, 300°
   width: 0.060

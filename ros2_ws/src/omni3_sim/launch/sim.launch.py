@@ -2,6 +2,7 @@
 
     ros2 launch omni3_sim sim.launch.py                  # cửa sổ Gazebo
     ros2 launch omni3_sim sim.launch.py headless:=true   # không cửa sổ
+    ros2 launch omni3_sim sim.launch.py rviz:=true       # thêm RViz
 """
 import os
 
@@ -61,12 +62,18 @@ def generate_launch_description():
                    '-r /omni_wheel_drive_controller/cmd_vel:=/cmd_vel '
                    '-r /omni_wheel_drive_controller/odom:=/odom'])
 
+    rviz = Node(
+        package='rviz2', executable='rviz2', output='screen',
+        arguments=['-d', os.path.join(pkg, 'config', 'omni3.rviz')],
+        parameters=[{'use_sim_time': True}],
+        condition=IfCondition(LaunchConfiguration('rviz')))
+
     return LaunchDescription([
         DeclareLaunchArgument('headless', default_value='false', choices=['true', 'false'],
                               description='Chạy Gazebo không cửa sổ'),
         DeclareLaunchArgument('rviz', default_value='false', choices=['true', 'false'],
                               description='Mở RViz'),
-        resource_path, *gazebo, state_publisher, bridge, spawn,
+        resource_path, *gazebo, state_publisher, bridge, spawn, rviz,
         RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[joint_states])),
         RegisterEventHandler(OnProcessExit(target_action=joint_states, on_exit=[drive])),
     ])

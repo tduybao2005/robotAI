@@ -57,3 +57,11 @@ def test_wheel_friction_survives_sdf_conversion(sdf, name, deg):
     assert ode.fdir1.vector == pytest.approx(
         [math.sin(rad(deg)), -math.cos(rad(deg)), 0], abs=1e-4)
     assert (ode.mu, ode.mu2) == (0.8, 0.0)
+
+
+def test_teleop_uses_sim_time_and_stamped():
+    # Lệnh đóng dấu giờ thật có tuổi âm so với giờ mô phỏng nên không bao giờ hết hạn:
+    # tắt teleop mà robot vẫn chạy mãi.
+    teleop = (PKG / 'scripts' / 'teleop').read_text()
+    assert 'use_sim_time:=true' in teleop
+    assert 'stamped:=true' in teleop

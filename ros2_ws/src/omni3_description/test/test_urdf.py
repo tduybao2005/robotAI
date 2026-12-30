@@ -132,14 +132,14 @@ def test_wheel_contact_is_a_thin_line_at_the_middle():
 
 def test_lidar_is_on_x_axis():
     m = in_footprint('lidar_link')
-    assert m[:3, 3] == pytest.approx([0.092, 0, 0.0835], abs=1e-6)
+    assert m[:3, 3] == pytest.approx([0.092, 0, 0.0850], abs=1e-6)
     assert m[:3, :3] == pytest.approx(np.eye(3), abs=1e-9)
 
 
 def test_total_mass():
     masses = [float(children(i, 'mass')[0].getAttribute('value'))
               for n in children(URDF, 'link') for i in children(n, 'inertial')]
-    assert sum(masses) == pytest.approx(1.081, abs=0.001)
+    assert sum(masses) == pytest.approx(1.146, abs=0.001)
 
 
 def test_plate_sits_on_brackets():
@@ -147,6 +147,7 @@ def test_plate_sits_on_brackets():
     m = in_footprint('base_link') @ matrix(*origin(plate))
     thickness = float(children(children(plate, 'geometry')[0], 'cylinder')[0]
                       .getAttribute('length'))
+    assert thickness == 0.0045
     assert m[2, 3] - thickness / 2 == pytest.approx(UNDERSIDE, abs=1e-6)
 
     visual = children(link('base_link'), 'visual')[0]

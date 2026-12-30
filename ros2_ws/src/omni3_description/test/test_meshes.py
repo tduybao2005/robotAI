@@ -20,7 +20,7 @@ def signed_volume(tris):
 
 def test_plate_volume_has_three_notches():
     # Thể tích có dấu > 0 cũng chứng minh pháp tuyến hướng ra ngoài.
-    assert signed_volume(plate_triangles(P)) == pytest.approx(1.2030e-4, rel=5e-3)
+    assert signed_volume(plate_triangles(P)) == pytest.approx(1.8045e-4, rel=5e-3)
 
 
 def test_plate_notch_faces_rear():
