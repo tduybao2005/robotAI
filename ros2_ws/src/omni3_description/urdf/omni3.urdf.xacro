@@ -1,0 +1,233 @@
+<?xml version="1.0"?>
+<!--
+  Robot 3 bánh omni. Mọi kích thước lấy từ config/robot_params.yaml.
+  base_footprint: mặt sàn. base_link: cùng tâm, cao bằng trục bánh. x là hướng lidar.
+-->
+<robot name="omni3" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="p" value="${xacro.load_yaml('$(find omni3_description)/config/robot_params.yaml')}"/>
+
+  <!-- Tâm mica -> giữa bánh: mép ngoài khe, trừ chiều sâu khe, cộng khe hở, cộng nửa bề dày bánh. -->
+  <xacro:property name="wheel_center_radius"
+                  value="${sqrt(p.plate.radius**2 - (p.notch.width/2)**2) - p.notch.depth + p.wheel.gap + p.wheel.width/2}"/>
+
+  <!-- Độ cao trong base_link (gốc ở trục bánh). -->
+  <xacro:property name="plate_bottom" value="${p.bracket.axis_to_base}"/>
+  <xacro:property name="plate_top" value="${plate_bottom + p.plate.thickness}"/>
+
+  <material name="black"><color rgba="0.05 0.05 0.05 1"/></material>
+  <material name="dark_gray"><color rgba="0.25 0.25 0.27 1"/></material>
+  <material name="silver"><color rgba="0.65 0.65 0.68 1"/></material>
+  <material name="blue"><color rgba="0.05 0.25 0.8 1"/></material>
+
+  <!-- ==================== Quán tính khối đặc ==================== -->
+
+  <xacro:macro name="box_inertial" params="mass x y z xyz:='0 0 0'">
+    <inertial>
+      <origin xyz="${xyz}"/>
+      <mass value="${mass}"/>
+      <inertia ixx="${mass*(y*y + z*z)/12}" iyy="${mass*(x*x + z*z)/12}" izz="${mass*(x*x + y*y)/12}"
+               ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- Trụ có trục dọc theo x (bánh, động cơ). -->
+  <xacro:macro name="x_cylinder_inertial" params="mass r h">
+    <inertial>
+      <mass value="${mass}"/>
+      <inertia ixx="${mass*r*r/2}" iyy="${mass*(3*r*r + h*h)/12}" izz="${mass*(3*r*r + h*h)/12}"
+               ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- ==================== Đế ==================== -->
+
+  <link name="base_footprint"/>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${p.wheel.radius}"/>
+  </joint>
+
+  <link name="base_link">
+    <xacro:property name="plate_z" value="${plate_bottom + p.plate.thickness/2}"/>
+    <!-- misc_mass (module hạ áp, dây, ốc) gộp vào giữa đế. -->
+    <xacro:property name="base_mass" value="${p.plate.mass + p.misc_mass}"/>
+    <inertial>
+      <origin xyz="0 0 ${plate_z}"/>
+      <mass value="${base_mass}"/>
+      <inertia ixx="${base_mass*(3*p.plate.radius**2 + p.plate.thickness**2)/12}"
+               iyy="${base_mass*(3*p.plate.radius**2 + p.plate.thickness**2)/12}"
+               izz="${base_mass*p.plate.radius**2/2}"
+               ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 ${plate_z}"/>
+      <geometry><mesh filename="package://omni3_description/meshes/plate.stl"/></geometry>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${plate_z}"/>
+      <geometry><cylinder radius="${p.plate.radius}" length="${p.plate.thickness}"/></geometry>
+    </collision>
+  </link>
+
+  <!-- ==================== Bánh, động cơ, ke L ==================== -->
+
+  <xacro:macro name="wheel_unit" params="name deg">
+    <xacro:property name="yaw" value="${radians(deg)}"/>
+
+    <!-- Trục khớp hướng ra ngoài, khớp với công thức của omni_wheel_drive_controller. -->
+    <joint name="wheel_${name}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="wheel_${name}_link"/>
+      <origin xyz="${wheel_center_radius*cos(yaw)} ${wheel_center_radius*sin(yaw)} 0" rpy="0 0 ${yaw}"/>
+      <axis xyz="1 0 0"/>
+      <limit effort="${p.motor.max_effort}" velocity="${p.motor.max_velocity}"/>
+    </joint>
+
+    <link name="wheel_${name}_link">
+      <xacro:x_cylinder_inertial mass="${p.wheel.mass}" r="${p.wheel.radius}" h="${p.wheel.width}"/>
+      <visual>
+        <geometry><mesh filename="package://omni3_description/meshes/omni_wheel.stl"/></geometry>
+        <material name="dark_gray"/>
+      </visual>
+      <!-- Trụ mỏng, không phải cả bề dày bánh: bánh thật chạm sàn luân phiên hai hàng con lăn,
+           trung bình đúng ở giữa. Tiếp xúc trải 28 mm làm tốc độ xoay tại chỗ sai khoảng 11%. -->
+      <collision>
+        <origin rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="${p.wheel.radius}" length="0.002"/></geometry>
+      </collision>
+    </link>
+
+    <xacro:property name="motor_r" value="${p.motor.front_r - p.motor.length/2}"/>
+    <joint name="motor_${name}_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="motor_${name}_link"/>
+      <origin xyz="${motor_r*cos(yaw)} ${motor_r*sin(yaw)} 0" rpy="0 0 ${yaw}"/>
+    </joint>
+
+    <link name="motor_${name}_link">
+      <xacro:x_cylinder_inertial mass="${p.motor.mass}" r="${p.motor.diameter/2}" h="${p.motor.length}"/>
+      <visual>
+        <origin rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="${p.motor.diameter/2}" length="${p.motor.length}"/></geometry>
+        <material name="silver"/>
+      </visual>
+    </link>
+
+    <!-- Gốc ke ở mặt trước động cơ, ngang đáy mica. Đế chạy vào tâm, thành đứng ở phía bánh. -->
+    <joint name="bracket_${name}_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="bracket_${name}_link"/>
+      <origin xyz="${p.motor.front_r*cos(yaw)} ${p.motor.front_r*sin(yaw)} ${plate_bottom}" rpy="0 0 ${yaw}"/>
+    </joint>
+
+    <link name="bracket_${name}_link">
+      <xacro:box_inertial mass="${p.bracket.mass}"
+                          x="${p.bracket.length}" y="${p.bracket.width}" z="${p.bracket.height}"
+                          xyz="${-p.bracket.length/2} 0 ${-p.bracket.height/2}"/>
+      <visual>
+        <origin xyz="${-p.bracket.length/2} 0 ${-p.bracket.thickness/2}"/>
+        <geometry><box size="${p.bracket.length} ${p.bracket.width} ${p.bracket.thickness}"/></geometry>
+        <material name="black"/>
+      </visual>
+      <visual>
+        <origin xyz="${p.bracket.thickness/2} 0 ${-p.bracket.height/2}"/>
+        <geometry><box size="${p.bracket.thickness} ${p.bracket.width} ${p.bracket.height}"/></geometry>
+        <material name="black"/>
+      </visual>
+    </link>
+  </xacro:macro>
+
+  <xacro:wheel_unit name="left" deg="60"/>
+  <xacro:wheel_unit name="rear" deg="180"/>
+  <xacro:wheel_unit name="right" deg="300"/>
+
+  <!-- ==================== Mạch cầu H CCS-SHB12, treo dưới mica ==================== -->
+
+  <xacro:macro name="driver" params="name pose">
+    <xacro:property name="r" value="${pose[0]}"/>
+    <xacro:property name="angle" value="${radians(pose[1])}"/>
+    <xacro:property name="size" value="${p.driver.size}"/>
+    <xacro:property name="terminal" value="0.010"/>
+
+    <joint name="driver_${name}_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="driver_${name}_link"/>
+      <origin xyz="${r*cos(angle)} ${r*sin(angle)} ${plate_bottom - p.driver.standoff - size[2]/2}"
+              rpy="0 0 ${radians(pose[2])}"/>
+    </joint>
+
+    <!-- Hai hộp ghép lại đúng bằng driver.size; đầu xanh là cầu đấu dây, hướng ra ngoài. -->
+    <link name="driver_${name}_link">
+      <xacro:box_inertial mass="${p.driver.mass}" x="${size[0]}" y="${size[1]}" z="${size[2]}"/>
+      <visual>
+        <origin xyz="${-terminal/2} 0 0"/>
+        <geometry><box size="${size[0] - terminal} ${size[1]} ${size[2]}"/></geometry>
+        <material name="black"/>
+      </visual>
+      <visual>
+        <origin xyz="${(size[0] - terminal)/2} 0 0"/>
+        <geometry><box size="${terminal} ${size[1]} ${size[2]}"/></geometry>
+        <material name="blue"/>
+      </visual>
+    </link>
+  </xacro:macro>
+
+  <xacro:driver name="front" pose="${p.driver.front}"/>
+  <xacro:driver name="rear_left" pose="${p.driver.rear_left}"/>
+  <xacro:driver name="rear_right" pose="${p.driver.rear_right}"/>
+
+  <!-- ==================== Raspberry Pi 4 ==================== -->
+
+  <joint name="pi_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="pi_link"/>
+    <origin xyz="${p.pi.r*cos(radians(p.pi.angle))} ${p.pi.r*sin(radians(p.pi.angle))} ${plate_top + p.pi.size[2]/2}"
+            rpy="0 0 ${radians(p.pi.yaw)}"/>
+  </joint>
+
+  <link name="pi_link">
+    <xacro:box_inertial mass="${p.pi.mass}" x="${p.pi.size[0]}" y="${p.pi.size[1]}" z="${p.pi.size[2]}"/>
+    <visual>
+      <geometry><box size="${p.pi.size[0]} ${p.pi.size[1]} ${p.pi.size[2]}"/></geometry>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <geometry><box size="${p.pi.size[0]} ${p.pi.size[1]} ${p.pi.size[2]}"/></geometry>
+    </collision>
+  </link>
+
+  <!-- ==================== RPLIDAR C1: gốc tại mặt phẳng quét ==================== -->
+
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="${p.lidar.x} 0 ${plate_top + p.lidar.scan_height}"/>
+  </joint>
+
+  <link name="lidar_link">
+    <xacro:property name="lidar_z" value="${p.lidar.height/2 - p.lidar.scan_height}"/>
+    <!-- Nửa dưới là đế vuông, nửa trên là đầu quay tròn. -->
+    <xacro:property name="lidar_base" value="${p.lidar.height/2}"/>
+    <xacro:box_inertial mass="${p.lidar.mass}" x="${p.lidar.size}" y="${p.lidar.size}" z="${p.lidar.height}"
+                        xyz="0 0 ${lidar_z}"/>
+    <visual>
+      <origin xyz="0 0 ${lidar_base/2 - p.lidar.scan_height}"/>
+      <geometry><box size="${p.lidar.size} ${p.lidar.size} ${lidar_base}"/></geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 ${lidar_base*1.5 - p.lidar.scan_height}"/>
+      <geometry><cylinder radius="${p.lidar.size/2}" length="${lidar_base}"/></geometry>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${lidar_z}"/>
+      <geometry><box size="${p.lidar.size} ${p.lidar.size} ${p.lidar.height}"/></geometry>
+    </collision>
+  </link>
+
+</robot>

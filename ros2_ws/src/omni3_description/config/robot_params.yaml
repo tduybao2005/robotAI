@@ -1,0 +1,64 @@
+# Nguồn duy nhất của mọi kích thước robot. Đơn vị: m, kg, rad/s, N·m; góc bằng độ.
+# Đổi số ở đây thì chạy lại scripts/generate_meshes.py, rồi chạy test để biết còn chỗ nào lệch.
+# [ƯỚC LƯỢNG] = chưa đo trên xe thật, nên đo lại.
+
+plate:                        # miếng mica
+  radius: 0.120
+  thickness: 0.003            # [ƯỚC LƯỢNG]
+  mass: 0.15                  # [ƯỚC LƯỢNG]
+
+notch:                        # khe chữ nhật cho bánh, ở 60°, 180°, 300°
+  width: 0.060
+  depth: 0.026                # đo dọc cạnh bên của khe
+
+wheel:
+  radius: 0.029
+  width: 0.028
+  gap: 0.004                  # mép trong khe -> mép trong bánh
+  mass: 0.050                 # [ƯỚC LƯỢNG]
+
+motor:                        # GA25-370 12V 280RPM
+  diameter: 0.025
+  length: 0.060               # [ƯỚC LƯỢNG] gồm encoder
+  front_r: 0.085              # [ƯỚC LƯỢNG] tâm mica -> mặt trước động cơ
+  max_velocity: 29.32         # 280 RPM
+  max_effort: 0.196           # 2 kg·cm
+  mass: 0.095                 # [ƯỚC LƯỢNG]
+
+bracket:                      # ke L gắn động cơ
+  length: 0.033
+  width: 0.0265
+  height: 0.033
+  thickness: 0.003            # [ƯỚC LƯỢNG]
+  axis_to_base: 0.0205        # [ƯỚC LƯỢNG] trục động cơ -> đáy mica
+  mass: 0.012
+
+driver:                       # CCS-SHB12
+  size: [0.070, 0.042, 0.020]
+  standoff: 0.005             # [ƯỚC LƯỢNG] cọc đồng
+  mass: 0.050
+  # [r, góc, yaw]; trục x của mạch hướng ra phía cầu đấu dây
+  front: [0.075, -10, -24]
+  rear_left: [0.066, 120, 145]
+  rear_right: [0.063, -123, -135]
+
+lidar:                        # RPLIDAR C1
+  size: 0.0556
+  height: 0.0413
+  mass: 0.110
+  x: 0.092                    # [ƯỚC LƯỢNG]
+  scan_height: 0.031          # [ƯỚC LƯỢNG] mặt trên mica -> mặt phẳng quét
+  range_min: 0.05
+  range_max: 12.0
+  samples: 500                # 0.72°
+  rate: 10
+  noise_std: 0.01             # [ƯỚC LƯỢNG]
+
+pi:                           # Raspberry Pi 4 trong hộp tản nhiệt
+  size: [0.093, 0.063, 0.028] # [ƯỚC LƯỢNG]
+  r: 0.082                    # [ƯỚC LƯỢNG]
+  angle: 125                  # [ƯỚC LƯỢNG]
+  yaw: 35                     # [ƯỚC LƯỢNG]
+  mass: 0.12                  # [ƯỚC LƯỢNG]
+
+misc_mass: 0.08               # [ƯỚC LƯỢNG] module hạ áp, dây, ốc. Gắn pin thì cộng vào đây.
