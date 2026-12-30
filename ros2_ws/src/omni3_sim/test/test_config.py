@@ -1,3 +1,6 @@
+import importlib.machinery
+import importlib.util
+import itertools
 import math
 import os
 import subprocess
@@ -19,19 +22,57 @@ GZ = 'http://gazebosim.org/schema'
 rad = math.radians
 
 
-def test_controller_geometry_matches_params():
+def test_wheel_order():
+    # Bánh 1, 2, 3 đếm theo chiều kim đồng hồ nhìn từ trên; bánh 3 đối diện lidar.
     c = yaml.safe_load((PKG / 'config' / 'controllers.yaml').read_text())
-    c = c['omni_wheel_drive_controller']['ros__parameters']
-    p = yaml.safe_load(
-        Path(get_package_share_directory('omni3_description'), 'config', 'robot_params.yaml')
-        .read_text())
-    center = (math.sqrt(p['plate']['radius']**2 - (p['notch']['width'] / 2)**2)
-              - p['notch']['depth'] + p['wheel']['gap'] + p['wheel']['width'] / 2)
-    assert center == pytest.approx(0.10819, abs=1e-5)
-    assert c['robot_radius'] == pytest.approx(center, abs=1e-4)
-    assert c['wheel_radius'] == pytest.approx(p['wheel']['radius'], abs=1e-6)
-    assert c['wheel_offset'] == pytest.approx(math.pi / 3, abs=1e-6)
-    assert c['wheel_names'] == ['wheel_left_joint', 'wheel_rear_joint', 'wheel_right_joint']
+    assert c['wheel_velocity_controller']['ros__parameters']['joints'] == [
+        'wheel_left_joint', 'wheel_right_joint', 'wheel_rear_joint']
+
+
+def room_shapes():
+    """(tường, vật cản): mỗi vật là (x, y, nửa dài, nửa rộng, bán kính)."""
+    walls, things = [], {}
+    for model in ET.parse(PKG / 'worlds' / 'room.sdf').getroot().iter('model'):
+        geometry = model.find('link/collision/geometry')
+        if geometry.find('plane') is not None:
+            continue
+        x, y = (float(v) for v in model.findtext('pose').split()[:2])
+        if geometry.find('box') is not None:
+            sx, sy, _ = (float(v) for v in geometry.findtext('box/size').split())
+            shape = (x, y, sx / 2, sy / 2, 0.0)
+        else:
+            shape = (x, y, 0.0, 0.0, float(geometry.findtext('cylinder/radius')))
+        if model.get('name').startswith('wall'):
+            walls.append(shape)
+        else:
+            things[model.get('name')] = shape
+    return walls, things
+
+
+def gap(a, b):
+    return math.hypot(max(abs(a[0] - b[0]) - a[2] - b[2], 0),
+                      max(abs(a[1] - b[1]) - a[3] - b[3], 0)) - a[4] - b[4]
+
+
+def test_room_has_eight_obstacles():
+    walls, things = room_shapes()
+    assert len(walls) == 4
+    assert set(things) == {'box_big', 'box_small', 'cylinder',
+                           'box_long', 'box_mid', 'box_tall', 'post_1', 'post_2'}
+    # Xe rộng 0,25 m phải lọt mọi khe, và chỗ xe xuất hiện phải trống.
+    gaps = {(a, b): gap(things[a], things[b]) for a, b in itertools.combinations(things, 2)}
+    gaps |= {(a, i): gap(things[a], w) for a in things for i, w in enumerate(walls)}
+    assert min(gaps.values()) >= 0.45 - 1e-9, min(gaps, key=gaps.get)
+    assert min(gap(t, (0, 0, 0, 0, 0)) for t in things.values()) >= 0.8
+
+
+def test_room_visuals_match_collisions():
+    # Lidar thấy visual, bánh xe đụng collision: hai thứ lệch nhau thì xe đâm vật nó không thấy.
+    for link in ET.parse(PKG / 'worlds' / 'room.sdf').getroot().iter('link'):
+        shapes = [[(e.tag, (e.text or '').strip()) for e in link.find(kind).iter()
+                   if e.tag not in (kind, 'material', 'ambient', 'diffuse')]
+                  for kind in ('collision', 'visual')]
+        assert shapes[0] == shapes[1]
 
 
 @pytest.fixture(scope='module')
@@ -69,12 +110,60 @@ def test_wheel_friction_survives_sdf_conversion(sdf, name, deg):
     assert (ode.mu, ode.mu2) == (0.8, 0.0)
 
 
-def test_teleop_uses_sim_time_and_stamped():
-    # Lệnh đóng dấu giờ thật có tuổi âm so với giờ mô phỏng nên không bao giờ hết hạn:
-    # tắt teleop mà robot vẫn chạy mãi.
-    teleop = (PKG / 'scripts' / 'teleop').read_text()
-    assert 'use_sim_time:=true' in teleop
-    assert 'stamped:=true' in teleop
+@pytest.fixture
+def teleop():
+    path = str(PKG / 'scripts' / 'teleop')
+    loader = importlib.machinery.SourceFileLoader('teleop', path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader('teleop', loader))
+    loader.exec_module(module)
+    return module
+
+
+def test_teleop_keys(teleop):
+    assert set(teleop.KEYS) == set('i,JLjl')
+    for level in (0.3, 1.0):
+        for key in teleop.KEYS:
+            driver = teleop.Teleop(level)
+            driver.press(key, now=0.0)
+            u = driver.command(now=0.0)
+            assert len(u) == 3 and all(-1 <= v <= 1 for v in u) and any(u)
+    assert teleop.KEYS['i'] == (1, -1, 0) and teleop.KEYS['J'] == (-0.5, -0.5, 1)
+    for key, opposite in ('i,', 'JL', 'jl'):
+        assert [-v for v in teleop.KEYS[key]] == list(teleop.KEYS[opposite])
+    assert len(set(teleop.KEYS['j'])) == len(set(teleop.KEYS['l'])) == 1
+    assert teleop.KEYS['l'][0] > 0          # cả ba dương: xoay theo chiều kim đồng hồ
+
+
+def test_teleop_speed_level(teleop):
+    driver = teleop.Teleop()
+    assert driver.level == 0.3
+    driver.press('q', now=0.0)
+    assert driver.level == pytest.approx(0.33)
+    driver.press('z', now=0.0)
+    assert driver.level == pytest.approx(0.3)
+    for _ in range(100):
+        driver.press('q', now=0.0)
+    assert driver.level == 1.0
+
+
+def test_teleop_hold_and_release(teleop):
+    # Bàn phím chỉ lặp phím sau khoảng 0,5 s: trong lúc đó xe vẫn phải đi đều.
+    driver = teleop.Teleop()
+    assert driver.command(now=0.0) is None          # chưa bấm gì thì im lặng
+    driver.press('i', now=0.0)
+    assert driver.command(now=0.55) == pytest.approx([0.3, -0.3, 0])
+    driver.press('i', now=0.55)
+    assert driver.command(now=1.1) == pytest.approx([0.3, -0.3, 0])
+    # Thả phím: gửi lệnh dừng một lúc rồi im lặng, để mạng nơ ron còn lái được.
+    assert driver.command(now=1.3) == [0, 0, 0]
+    assert driver.command(now=5.0) is None
+
+
+def test_teleop_other_key_stops_at_once(teleop):
+    driver = teleop.Teleop()
+    driver.press('i', now=0.0)
+    driver.press(' ', now=0.1)
+    assert driver.command(now=0.1) == [0, 0, 0]
 
 
 @pytest.mark.parametrize('user_value,expected', [(None, '127.0.0.1'), ('10.0.0.5', '10.0.0.5')])

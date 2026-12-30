@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <sdf version="1.9">
-  <!-- Phòng cố ý không đối xứng để lộ lỗi hướng lidar.
+  <!-- Phòng cố ý không đối xứng để lộ lỗi hướng lidar. 8 vật cản, khe hẹp nhất 0,45 m.
        Mặt trong tường: x = 3.0, x = -2.0, y = 2.5, y = -1.5. -->
   <world name="room">
     <physics name="1ms" type="ignored">
@@ -115,6 +115,66 @@
         <visual name="visual">
           <geometry><cylinder><radius>0.2</radius><length>0.5</length></cylinder></geometry>
           <material><ambient>0.2 0.3 0.8 1</ambient><diffuse>0.2 0.3 0.8 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="box_long">
+      <static>true</static>
+      <pose>0.75 0.75 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.5 0.2 0.5</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>0.5 0.2 0.5</size></box></geometry>
+          <material><ambient>0.7 0.2 0.2 1</ambient><diffuse>0.7 0.2 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="box_mid">
+      <static>true</static>
+      <pose>-1.0 -0.75 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.3 0.3 0.5</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>0.3 0.3 0.5</size></box></geometry>
+          <material><ambient>0.5 0.3 0.6 1</ambient><diffuse>0.5 0.3 0.6 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="box_tall">
+      <static>true</static>
+      <pose>0.45 1.75 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.3 0.4 0.5</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>0.3 0.4 0.5</size></box></geometry>
+          <material><ambient>0.8 0.7 0.1 1</ambient><diffuse>0.8 0.7 0.1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="post_1">
+      <static>true</static>
+      <pose>0.65 -0.75 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><cylinder><radius>0.08</radius><length>0.5</length></cylinder></geometry></collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.08</radius><length>0.5</length></cylinder></geometry>
+          <material><ambient>0.2 0.6 0.7 1</ambient><diffuse>0.2 0.6 0.7 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="post_2">
+      <static>true</static>
+      <pose>2.35 0.45 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><cylinder><radius>0.12</radius><length>0.5</length></cylinder></geometry></collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.12</radius><length>0.5</length></cylinder></geometry>
+          <material><ambient>0.4 0.4 0.4 1</ambient><diffuse>0.4 0.4 0.4 1</diffuse></material>
         </visual>
       </link>
     </model>

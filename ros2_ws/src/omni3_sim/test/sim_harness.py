@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 import launch
 from ament_index_python.packages import get_package_share_directory
-from geometry_msgs.msg import TwistStamped
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_testing.actions import ReadyToTest
@@ -17,6 +16,7 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Float64MultiArray
 
 
 def isolate(domain_id):
@@ -75,7 +75,6 @@ class Motion:
     vy: float
     wz: float
     gt_delta: tuple         # (x, y, yaw) trong hệ tọa độ thân xe lúc bắt đầu
-    odom_delta: tuple
     path_length: float
     max_wheel_speed: float
 
@@ -115,12 +114,11 @@ class SimProbe(Node):
 
     def __init__(self):
         super().__init__('sim_probe', parameter_overrides=[Parameter('use_sim_time', value=True)])
-        self._truth, self._odom, self._wheel_speeds = [], [], []
+        self._truth, self._wheel_speeds = [], []
         self.create_subscription(
             Odometry, '/ground_truth/odom', lambda m: self._truth.append(_pose6(m)), 50)
-        self.create_subscription(Odometry, '/odom', lambda m: self._odom.append(_pose6(m)), 50)
         self.create_subscription(JointState, '/joint_states', self._on_joints, 50)
-        self._cmd = self.create_publisher(TwistStamped, '/cmd_vel', 10)
+        self._cmd = self.create_publisher(Float64MultiArray, '/omni3/cmd_vel', 10)
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self)
         self._thread = threading.Thread(target=self._executor.spin, daemon=True)
@@ -149,8 +147,9 @@ class SimProbe(Node):
         for what, ready in [
                 ('/ground_truth/odom', lambda: self._truth),
                 ('/joint_states', lambda: self._wheel_speeds),
-                ('/odom', lambda: self._odom),
-                ('controller nghe /cmd_vel', lambda: self._cmd.get_subscription_count() > 0)]:
+                ('cổng nghe /omni3/cmd_vel', lambda: self._cmd.get_subscription_count() > 0),
+                ('bộ điều khiển bánh nghe cổng', lambda: self.count_subscribers(
+                    '/wheel_velocity_controller/commands') > 0)]:
             self.wait_until(ready, what, timeout)
 
     def sleep_sim(self, seconds):
@@ -158,14 +157,9 @@ class SimProbe(Node):
         self.wait_until(lambda: self.now() >= end, f'{seconds} s giờ mô phỏng',
                         timeout=30.0 + 10 * seconds)
 
-    def send(self, vx, vy, wz, stamped=True):
-        msg = TwistStamped()
-        msg.header.frame_id = 'base_footprint'
-        if stamped:
-            msg.header.stamp = self.get_clock().now().to_msg()
-        msg.twist.linear.x, msg.twist.linear.y = float(vx), float(vy)
-        msg.twist.angular.z = float(wz)
-        self._cmd.publish(msg)
+    def send(self, u):
+        """Lệnh 3 bánh, mỗi số từ -1 tới 1."""
+        self._cmd.publish(Float64MultiArray(data=[float(v) for v in u]))
 
     def pose(self):
         """Vị trí thật mới nhất."""
@@ -178,21 +172,19 @@ class SimProbe(Node):
         b = self.pose()
         return math.hypot(b.x - a.x, b.y - a.y) / (b.t - a.t)
 
-    def drive(self, vx, vy, wz, seconds):
-        truth0, odom0 = self._truth[-1], self._odom[-1]
-        wheel0 = len(self._wheel_speeds)
+    def drive(self, u, seconds):
+        truth0, wheel0 = self._truth[-1], len(self._wheel_speeds)
         start = self.now()
         while self.now() < start + seconds:
-            self.send(vx, vy, wz)
+            self.send(u)
             self.sleep_sim(0.05)
         stop = self.now()
-        self.send(0, 0, 0)
-        self.sleep_sim(0.7)  # đứng hẳn rồi mới so odom với vị trí thật
+        self.send([0, 0, 0])
+        self.sleep_sim(0.7)  # đứng hẳn
 
         track = [p for p in list(self._truth) if truth0.t <= p.t]
         steady = [p for p in track if start + 1.0 <= p.t <= stop]
-        v = _mean_body_velocity(steady)
         return Motion(
-            *v, gt_delta=_delta(truth0, self._truth[-1]), odom_delta=_delta(odom0, self._odom[-1]),
+            *_mean_body_velocity(steady), gt_delta=_delta(truth0, self._truth[-1]),
             path_length=sum(math.hypot(b.x - a.x, b.y - a.y) for a, b in zip(track, track[1:])),
             max_wheel_speed=max(self._wheel_speeds[wheel0:]))

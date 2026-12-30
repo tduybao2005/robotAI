@@ -66,7 +66,7 @@ class TestLidar(unittest.TestCase):
             self.assertGreaterEqual(min(s.ranges), 0.25)
 
     def test_4_survives_hitting_a_wall(self):
-        self.probe.drive(0, -0.4, 0, seconds=5.0)  # đâm tường y = -1.5
+        self.probe.drive([0.235, 0.235, -0.47], seconds=5.0)  # đâm tường y = -1.5
         p = self.probe.pose()
         print(p)
         self.assertLess(p.y, -1.3, 'robot phải chạm tới tường')
@@ -74,7 +74,7 @@ class TestLidar(unittest.TestCase):
         self.assertLess(abs(p.roll), 0.1)
         self.assertLess(abs(p.pitch), 0.1)
         self.assertLess(abs(p.z), 0.02)
-        back = self.probe.drive(0, 0.2, 0, seconds=3.0)
+        back = self.probe.drive([-0.12, -0.12, 0.24], seconds=3.0)
         print(back)
         self.assertGreaterEqual(back.vy, 0.15)
 

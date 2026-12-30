@@ -60,11 +60,14 @@ def generate_launch_description():
         package='controller_manager', executable='spawner', output='screen',
         arguments=['joint_state_broadcaster'])
 
-    drive = Node(
+    wheels = Node(
         package='controller_manager', executable='spawner', output='screen',
-        arguments=['omni_wheel_drive_controller', '--controller-ros-args',
-                   '-r /omni_wheel_drive_controller/cmd_vel:=/cmd_vel '
-                   '-r /omni_wheel_drive_controller/odom:=/odom'])
+        arguments=['wheel_velocity_controller'])
+
+    # Bộ điều khiển giữ lệnh cuối mãi, chỉ cổng này biết dừng xe khi hết lệnh. Nó chết thì tắt hết.
+    gateway = Node(
+        package='omni3_sim', executable='wheel_gateway.py', output='screen',
+        parameters=[{'use_sim_time': True}], on_exit=Shutdown())
 
     rviz = Node(
         package='rviz2', executable='rviz2', output='screen',
@@ -77,7 +80,7 @@ def generate_launch_description():
                               description='Chạy Gazebo không cửa sổ'),
         DeclareLaunchArgument('rviz', default_value='false', choices=['true', 'false'],
                               description='Mở RViz'),
-        resource_path, loopback, *gazebo, state_publisher, bridge, spawn, rviz,
+        resource_path, loopback, *gazebo, state_publisher, bridge, spawn, gateway, rviz,
         RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[joint_states])),
-        RegisterEventHandler(OnProcessExit(target_action=joint_states, on_exit=[drive])),
+        RegisterEventHandler(OnProcessExit(target_action=joint_states, on_exit=[wheels])),
     ])

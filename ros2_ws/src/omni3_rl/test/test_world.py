@@ -29,9 +29,11 @@ def test_room_comes_from_sdf():
     room = load_sdf_room(ROOM_SDF)
     assert room.bounds == pytest.approx([-2, 3, -1.5, 2.5])
     assert (room.boxes.shape, room.cyls.shape) == ((6, 4), (4, 3))
-    assert sorted(used(room.boxes, 2)) == [pytest.approx((1.6, -0.9, 0.15, 0.15)),
-                                           pytest.approx((1.8, 1.6, 0.2, 0.2))]
-    assert used(room.cyls, 2) == [pytest.approx((-1.2, 1.5, 0.2))]
+    assert sorted(used(room.boxes, 2)) == [pytest.approx(b) for b in [
+        (-1.0, -0.75, 0.15, 0.15), (0.45, 1.75, 0.15, 0.2), (0.75, 0.75, 0.25, 0.1),
+        (1.6, -0.9, 0.15, 0.15), (1.8, 1.6, 0.2, 0.2)]]
+    assert sorted(used(room.cyls, 2)) == [pytest.approx(c) for c in [
+        (-1.2, 1.5, 0.2), (0.65, -0.75, 0.08), (2.35, 0.45, 0.12)]]
 
 
 def test_rotated_obstacle_is_rejected(tmp_path):
@@ -47,7 +49,7 @@ def test_rotated_obstacle_is_rejected(tmp_path):
 
 def test_clearance_is_signed_distance_to_nearest_obstacle():
     room = load_sdf_room(ROOM_SDF)
-    assert clearance(room, 0.0, 0.0) == pytest.approx(1.5)               # tường gần nhất
+    assert clearance(room, 0.0, 0.0) == pytest.approx(math.hypot(0.5, 0.65))  # góc hộp dài
     assert clearance(room, 2.9, 0.5) == pytest.approx(0.1)               # tường
     assert clearance(room, 1.8, 1.3) == pytest.approx(0.1)               # cạnh hộp
     assert clearance(room, 1.5, 1.3) == pytest.approx(math.hypot(0.1, 0.1))  # góc hộp

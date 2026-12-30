@@ -79,7 +79,7 @@
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
       <parameters>$(find omni3_sim)/config/controllers.yaml</parameters>
     </plugin>
-    <!-- Vị trí thật trong Gazebo, chỉ để kiểm chứng /odom. -->
+    <!-- Vị trí thật trong Gazebo, chỉ để chấm điểm; không node điều khiển nào được đọc. -->
     <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
       <robot_base_frame>base_footprint</robot_base_frame>
       <odom_topic>/ground_truth/odom</odom_topic>
