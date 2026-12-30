@@ -31,6 +31,19 @@ Trong RViz bấm **2D Goal Pose** rồi bấm vào chỗ muốn xe tới. Xe kh�
 không có tác dụng. Bấm chỗ khác khi xe đang chạy thì xe đổi theo ngay. Dùng mạng khác thì thêm
 `model:=<file .npz>`.
 
+Muốn gõ tọa độ thì mở terminal khác, `source install/setup.bash`, rồi:
+
+```bash
+ros2 topic pub --times 3 -r 1 /goal_pose geometry_msgs/msg/PoseStamped \
+  "{header: {frame_id: map}, pose: {position: {x: 2.5, y: 1.1}, orientation: {w: 1.0}}}"
+```
+
+Đừng đổi thành `--once`: RViz cũng nghe `/goal_pose`, nên lệnh có lúc gửi khi mới nối với RViz và xe không
+nhận được B. Đơn vị là mét. Xe xuất phát ở (0, 0) nên tọa độ này trùng với tọa độ trong Gazebo: x từ -2 tới
+3, y từ -1,5 tới 2,5. Chọn B cách tường và vật cản ít nhất 20 cm, gần hơn thì xe có thể bỏ cuộc.
+
+Xem xe đang ở đâu, `[x, y, góc]`: `ros2 topic echo /omni3/pose_ban_do`.
+
 - **Tới nơi** khi cách B dưới 10 cm và đã chậm lại.
 - **Bỏ cuộc** khi 10 giây không tới gần thêm được, ví dụ B nằm trong vật cản.
 - **Mất `/scan` hoặc mất tọa độ quá 0,5 giây** thì xe dừng và báo trên terminal, có lại thì đi tiếp.
