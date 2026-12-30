@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 from ament_index_python.packages import get_package_share_directory
 
-from omni3_rl.world import clearance, load_sdf_room, random_room, sample
+from omni3_rl.world import (
+    clearance, difficulty, line_clearance, load_sdf_room, make_room, random_room, sample,
+    training_set)
 
 ROOM_SDF = Path(get_package_share_directory('omni3_sim'), 'worlds', 'room.sdf')
 
@@ -28,7 +30,7 @@ def test_robot_comes_from_urdf(robot):
 def test_room_comes_from_sdf():
     room = load_sdf_room(ROOM_SDF)
     assert room.bounds == pytest.approx([-2, 3, -1.5, 2.5])
-    assert (room.boxes.shape, room.cyls.shape) == ((6, 4), (4, 3))
+    assert (room.boxes.shape, room.cyls.shape) == ((8, 4), (6, 3))
     assert sorted(used(room.boxes, 2)) == [pytest.approx(b) for b in [
         (-1.0, -0.75, 0.15, 0.15), (0.45, 1.75, 0.15, 0.2), (0.75, 0.75, 0.25, 0.1),
         (1.6, -0.9, 0.15, 0.15), (1.8, 1.6, 0.2, 0.2)]]
@@ -63,14 +65,14 @@ def rooms_of(s):
 
 
 def test_samples_are_free_and_apart(robot):
-    s = sample(np.random.default_rng(1), 2000, robot)
+    s = sample(np.random.default_rng(1), 1000, robot)
     for room, a, b in zip(rooms_of(s), s.start, s.goal):
         assert clearance(room, a[0], a[1]) >= 0.20
         assert clearance(room, b[0], b[1]) >= 0.20
         assert math.dist(a[:2], b) >= 0.5
     assert s.reachable.all()
     gazebo = np.mean([np.allclose(r, [-2, 3, -1.5, 2.5]) for r in s.rooms])
-    assert 0.25 < gazebo < 0.35
+    assert 0.22 < gazebo < 0.32      # 30% số phòng có vật cản
 
 
 def test_blocked_goals_are_inside_obstacles_or_walls(robot):
@@ -110,7 +112,7 @@ def box_gap(a, b):
                       max(abs(a[1] - b[1]) - a[3] - b[3], 0))
 
 
-def test_random_room_gaps_fit_the_robot():
+def test_random_rooms_have_4_to_12_obstacles():
     rng = np.random.default_rng(4)
     counts = []
     for _ in range(300):
@@ -124,12 +126,73 @@ def test_random_room_gaps_fit_the_robot():
         for c in cyls:
             assert 0.05 <= c[4] <= 0.25
         things = [(*b, 0) for b in boxes] + cyls
-        counts.append((len(boxes), len(cyls)))
+        counts.append(len(things))
+        assert len(things) <= (x1 - x0) * (y1 - y0) / 1.5
         for x, y, hx, hy, r in things:
             assert min(x - hx - r - x0, x1 - x - hx - r, y - hy - r - y0, y1 - y - hy - r) >= 0.45
         for a, b in itertools.combinations(things, 2):
             assert box_gap(a, b) - a[4] - b[4] >= 0.45
-    assert {b for b, _ in counts} == set(range(5)) and {c for _, c in counts} == set(range(4))
+    assert set(counts) == set(range(4, 13))
+    fewer = [len(used(r.boxes, 2)) + len(used(r.cyls, 2))
+             for r in (random_room(rng, obstacles=(0, 4)) for _ in range(100))]
+    assert set(fewer) == set(range(5))
+
+
+def test_line_clearance():
+    room = load_sdf_room(ROOM_SDF)
+    assert line_clearance(room, (-0.5, 0.4), (1.5, 0.4)) == pytest.approx(0.25, abs=1e-3)
+    assert line_clearance(room, (1.5, 0.4), (-0.5, 0.4)) == pytest.approx(0.25, abs=1e-3)
+    assert line_clearance(room, (0.0, 0.75), (1.5, 0.75)) < 0           # xuyên qua hộp dài
+    assert line_clearance(room, (0.0, 0.0), (0.0, 0.0)) == clearance(room, 0, 0)
+
+
+def kinds(s, robot):
+    """Từng đề: 'trống' (phòng không vật cản), 'chắn' hay 'thoáng'."""
+    out = []
+    for room, a, b in zip(rooms_of(s), s.start, s.goal):
+        if not used(room.boxes, 2) and not used(room.cyls, 2):
+            out.append('trống')
+        else:
+            blocked = line_clearance(room, a[:2], b) < robot.hull_radius
+            out.append('chắn' if blocked else 'thoáng')
+    return out
+
+
+def test_most_lines_are_blocked(robot):
+    k = kinds(sample(np.random.default_rng(6), 1000, robot), robot)
+    assert (k.count('chắn'), k.count('trống'), k.count('thoáng')) == (700, 100, 200)
+    # Làm tròn lên cho đường bị chắn, và chỉ tính trên các đề tới được.
+    s = sample(np.random.default_rng(6), 32, robot, blocked_goals=0.15)
+    assert (~s.reachable).sum() == 5
+    assert [x for x, ok in zip(kinds(s, robot), s.reachable) if ok].count('chắn') == 19
+    # Các loại phải trộn đều, không dồn cục theo thứ tự.
+    assert len(set(kinds(s, robot)[:8])) > 1
+
+
+def test_a_given_room_is_always_used(robot):
+    empty = make_room((-2, 2, -2, 2), [], [])
+    s = sample(np.random.default_rng(7), 20, robot, room=empty)      # không thể bị chắn
+    assert set(kinds(s, robot)) == {'trống'}
+    s = sample(np.random.default_rng(7), 100, robot, room=load_sdf_room(ROOM_SDF))
+    assert kinds(s, robot).count('chắn') == 70
+
+
+def test_difficulty_grows(robot):
+    assert difficulty(0) == dict(obstacles=(0, 4), detours=pytest.approx(0.3))
+    assert difficulty(0.2) == dict(obstacles=(2, 8), detours=pytest.approx(0.5))
+    for progress in (0.4, 0.7, 1.0):
+        assert difficulty(progress) == dict(obstacles=(4, 12), detours=pytest.approx(0.7))
+    for progress, blocked in ((0, 0.3), (1, 0.7)):
+        s = training_set(np.random.default_rng(8), 200, robot, progress)
+        assert (~s.reachable).sum() == 30                # 15% đề có B không tới được
+        k = [x for x, ok in zip(kinds(s, robot), s.reachable) if ok]
+        assert k.count('chắn') == pytest.approx(170 * blocked, abs=1)
+
+
+def test_start_yaw_covers_all_directions(robot):
+    yaw = sample(np.random.default_rng(9), 1000, robot).start[:, 2]
+    counts, _ = np.histogram(yaw, bins=8, range=(-math.pi, math.pi))
+    assert counts.sum() == 1000 and counts.min() > 80
 
 
 def test_same_seed_same_scenarios(robot):

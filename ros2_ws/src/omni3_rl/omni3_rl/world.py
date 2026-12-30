@@ -8,11 +8,15 @@ from typing import NamedTuple
 import numpy as np
 from ament_index_python.packages import get_package_share_directory
 
+from omni3_rl._numba import njit
 from omni3_rl.sim import DT, GAIN_RANGE, POSE_DELAY, clearance_at, nominal_dynamics
 
-MAX_BOXES, MAX_CYLS = 6, 4
+MAX_BOXES, MAX_CYLS = 8, 6
 MIN_GAP = 0.45                    # khe hẹp nhất trong phòng ngẫu nhiên, xe rộng 0.25 m
-GAZEBO_SHARE = 0.3                # phần đề dùng phòng Gazebo khi không chỉ định phòng
+ROOM_SIZE = (3.0, 6.0), (3.0, 5.0)
+AREA_PER_OBSTACLE = 1.5           # m², phòng nhỏ thì ít vật cản hơn
+UNREACHABLE_GOALS = 0.15          # phần đề có B trong vật cản hoặc ngoài tường khi train
+HARDEST_AT = 0.4                  # train được chừng này thì đề khó hết mức
 
 # Sai số giả định giữa mô phỏng và xe thật; mỗi đề rút một bộ.
 MASS_SCALE = (0.8, 1.3)
@@ -25,14 +29,14 @@ DEAD_ZONE = (0.0, 0.15)           # xung nhỏ hơn mức này thì bánh không
 
 class Room(NamedTuple):
     bounds: np.ndarray            # [x_min, x_max, y_min, y_max], mặt trong tường
-    boxes: np.ndarray             # [6, 4]: cx, cy, hx, hy; hx = 0 là hàng trống
-    cyls: np.ndarray              # [4, 3]: cx, cy, r; r = 0 là hàng trống
+    boxes: np.ndarray             # [8, 4]: cx, cy, hx, hy; hx = 0 là hàng trống
+    cyls: np.ndarray              # [6, 3]: cx, cy, r; r = 0 là hàng trống
 
 
 class Scenarios(NamedTuple):
     rooms: np.ndarray             # [n, 4]
-    boxes: np.ndarray             # [n, 6, 4]
-    cyls: np.ndarray              # [n, 4, 3]
+    boxes: np.ndarray             # [n, 8, 4]
+    cyls: np.ndarray              # [n, 6, 3]
     start: np.ndarray             # [n, 3]: x, y, yaw
     goal: np.ndarray              # [n, 2]
     dyn: np.ndarray               # [n, 10]: xem sim.nominal_dynamics
@@ -96,35 +100,51 @@ def clearance(room, x, y):
     return clearance_at(room.bounds, room.boxes, room.cyls, float(x), float(y))
 
 
+@njit
+def _line_clearance(bounds, boxes, cyls, ax, ay, bx, by):
+    steps = max(math.ceil(math.hypot(bx - ax, by - ay) / 0.01), 1)
+    least = math.inf
+    for i in range(steps + 1):
+        t = i / steps
+        least = min(least, clearance_at(bounds, boxes, cyls, ax + t * (bx - ax), ay + t * (by - ay)))
+    return least
+
+
+def line_clearance(room, a, b):
+    """clearance() nhỏ nhất trên đoạn thẳng A -> B. Dưới hull_radius là đường bị chắn."""
+    return _line_clearance(room.bounds, room.boxes, room.cyls, *map(float, (*a, *b)))
+
+
 # ==================== Phòng ngẫu nhiên và bộ đề ====================
 
-def random_room(rng):
-    w, h = rng.uniform(3, 6), rng.uniform(3, 5)
-    bounds = (-w / 2, w / 2, -h / 2, h / 2)
-    boxes, cyls = [], []
+def _empty_room(rng):
+    w, h = (rng.uniform(*size) for size in ROOM_SIZE)
+    return make_room((-w / 2, w / 2, -h / 2, h / 2), [], [])
 
-    def place(hx, hy, gap):
-        """Tìm chỗ cách tường và mọi vật cản ít nhất MIN_GAP; None nếu phòng quá chật."""
-        for _ in range(200):
-            x = rng.uniform(bounds[0] + hx + MIN_GAP, bounds[1] - hx - MIN_GAP)
-            y = rng.uniform(bounds[2] + hy + MIN_GAP, bounds[3] - hy - MIN_GAP)
-            if gap(x, y) >= MIN_GAP:
-                return x, y
 
-    for _ in range(rng.integers(0, 5)):
-        hx, hy = rng.uniform(0.1, 0.3, 2)
-        at = place(hx, hy, lambda x, y: min(
-            (math.hypot(max(abs(x - b[0]) - hx - b[2], 0), max(abs(y - b[1]) - hy - b[3], 0))
-             for b in boxes), default=math.inf))
-        if at:
-            boxes.append((*at, hx, hy))
-    for _ in range(rng.integers(0, 4)):
-        r = rng.uniform(0.05, 0.25)
-        room = make_room(bounds, boxes, cyls)
-        at = place(r, r, lambda x, y: clearance(room, x, y) - r)
-        if at:
-            cyls.append((*at, r))
-    return make_room(bounds, boxes, cyls)
+def random_room(rng, obstacles=(4, 12)):
+    """Phòng có từ obstacles[0] tới obstacles[1] vật cản, cách nhau và cách tường ít nhất MIN_GAP."""
+    while True:
+        bounds = _empty_room(rng).bounds
+        most = min(obstacles[1], int((bounds[1] - bounds[0]) * (bounds[3] - bounds[2])
+                                     / AREA_PER_OBSTACLE))
+        wanted = rng.integers(min(obstacles[0], most), most + 1)
+        things = np.empty((0, 5))                      # x, y, nửa dài, nửa rộng, bán kính
+        for _ in range(wanted):
+            boxes = np.count_nonzero(things[:, 2])
+            box = boxes < MAX_BOXES and (len(things) - boxes == MAX_CYLS or rng.random() < 0.6)
+            size = np.array([*rng.uniform(0.1, 0.3, 2), 0.0] if box
+                            else [0.0, 0.0, rng.uniform(0.05, 0.25)])
+            margin = size[:2] + size[2] + MIN_GAP
+            at = rng.uniform(bounds[[0, 2]] + margin, bounds[[1, 3]] - margin, (200, 2))
+            apart = np.abs(at[:, None] - things[:, :2]) - size[:2] - things[:, 2:4]
+            gap = np.hypot(*np.maximum(apart, 0).T).T - size[2] - things[:, 4]
+            free = np.flatnonzero((gap >= MIN_GAP).all(axis=1))
+            if len(free):                              # hết chỗ thì phòng này ít vật hơn một chút
+                things = np.vstack([things, [*at[free[0]], *size]])
+        if len(things) >= min(obstacles[0], most):
+            return make_room(bounds, [t[:4] for t in things if t[2] > 0],
+                             [t[[0, 1, 4]] for t in things if t[4] > 0])
 
 
 def _point_in(rng, bounds):
@@ -163,23 +183,71 @@ def _random_dynamics(rng, robot):
             rng.integers(slowest, fastest + 1), rng.uniform(*DEAD_ZONE))
 
 
-def sample(rng, n, robot, room=None, min_clearance=0.20, min_distance=0.5, randomize=True,
-           blocked_goals=0.0, gazebo_share=GAZEBO_SHARE):
-    """n đề A -> B. room=None: `gazebo_share` là phòng Gazebo, còn lại là phòng ngẫu nhiên.
+UNREACHABLE, DETOUR, EMPTY, CLEAR = range(4)
 
-    blocked_goals là tỉ lệ đề có B trong vật cản hoặc ngoài tường (reachable = False).
-    """
-    rows = []
-    while len(rows) < n:
-        r = room or (gazebo_room() if rng.random() < gazebo_share else random_room(rng))
-        blocked = rng.random() < blocked_goals
-        a = _free_point(rng, r, min_clearance)
-        b = a and (_blocked_point(rng, r, a, min_distance) if blocked
-                   else _free_point(rng, r, min_clearance, a, min_distance))
+
+def _start_and_goal(rng, room, kind, min_clearance, min_distance, hull_radius):
+    """(A, B) đúng loại đề, hoặc None nếu thử mãi không ra."""
+    for _ in range(100):
+        a = _free_point(rng, room, min_clearance)
+        b = a and (_blocked_point(rng, room, a, min_distance) if kind == UNREACHABLE
+                   else _free_point(rng, room, min_clearance, a, min_distance))
         if not b:
-            if room:
-                raise ValueError('Phòng không có chỗ đặt A và B')
-            continue
+            return None
+        if kind in (UNREACHABLE, EMPTY) or \
+                (line_clearance(room, a, b) < hull_radius) == (kind == DETOUR):
+            return a, b
+
+
+def sample(rng, n, robot, room=None, min_clearance=0.20, min_distance=0.5, randomize=True,
+           blocked_goals=0.0, gazebo_share=0.3, detours=0.7, empty=0.1, obstacles=(4, 12)):
+    """n đề A -> B, trộn lẫn các loại theo đúng tỉ lệ.
+
+    blocked_goals: phần đề có B trong vật cản hoặc ngoài tường (reachable = False). Trong các đề còn lại,
+    detours là phần có vật cản chắn đường thẳng A -> B, empty là phần phòng trống.
+    room=None: phần gazebo_share là phòng Gazebo, còn lại là phòng ngẫu nhiên có số vật cản trong
+    khoảng obstacles. Chỉ định room thì bỏ qua empty, gazebo_share và obstacles.
+    """
+    unreachable = round(n * blocked_goals)
+    reachable = n - unreachable
+    if room and not (room.boxes[:, 2].any() or room.cyls[:, 2].any()):
+        detours = 0                                    # không có gì để chắn
+    blocked = math.ceil(reachable * detours - 1e-9)
+    bare = 0 if room else min(round(reachable * empty), reachable - blocked)
+    kinds = np.repeat([UNREACHABLE, DETOUR, EMPTY, CLEAR],
+                      [unreachable, blocked, bare, reachable - blocked - bare])
+    rng.shuffle(kinds)
+
+    def some_room(kind):
+        if room:
+            return room
+        if kind == EMPTY:
+            return _empty_room(rng)
+        if rng.random() < gazebo_share:
+            return gazebo_room()
+        return random_room(rng, obstacles if kind == UNREACHABLE else (max(obstacles[0], 1), obstacles[1]))
+
+    rows = []
+    for kind in kinds:
+        for _ in range(100):
+            r = some_room(kind)
+            pair = _start_and_goal(rng, r, kind, min_clearance, min_distance, robot.hull_radius)
+            if pair:
+                break
+        else:
+            raise ValueError('Phòng không có chỗ đặt A và B')
+        a, b = pair
         dyn = _random_dynamics(rng, robot) if randomize else nominal_dynamics(robot)
-        rows.append((*r, (*a, rng.uniform(-math.pi, math.pi)), b, dyn, not blocked))
+        rows.append((*r, (*a, rng.uniform(-math.pi, math.pi)), b, dyn, kind != UNREACHABLE))
     return Scenarios(*(np.array(column) for column in zip(*rows)))
+
+
+def difficulty(progress):
+    """Đề khó dần: ít vật cản lúc đầu, khó hết mức khi train được HARDEST_AT."""
+    t = min(progress / HARDEST_AT, 1.0)
+    return {'obstacles': (round(4 * t), round(4 + 8 * t)), 'detours': 0.3 + 0.4 * t}
+
+
+def training_set(rng, n, robot, progress):
+    """Bộ đề của một thế hệ; progress là phần đã train xong, 0 tới 1."""
+    return sample(rng, n, robot, blocked_goals=UNREACHABLE_GOALS, **difficulty(progress))
