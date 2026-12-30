@@ -5,3 +5,4 @@ log/
 __pycache__/
 *.pyc
 runs/
+ros2_ws/src/external/

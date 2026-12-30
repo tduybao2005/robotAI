@@ -1,0 +1,7 @@
+{
+    "names": {
+        "rf2o_laser_odometry": {
+            "cmake-args": ["-DCMAKE_BUILD_TYPE=Release"]
+        }
+    }
+}

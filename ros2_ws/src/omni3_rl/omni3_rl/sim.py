@@ -18,6 +18,13 @@ NOMINAL_GAIN = 0.02               # N·m trên mỗi rad/s sai lệch tốc đ�
 NOMINAL_DELAY = 1                 # bước
 GAIN_RANGE = (0.005, 0.02)
 
+# Tọa độ từ lidar, đo 4 lần bằng test_localization.launch.py. Ở hai mức giới hạn này sai số p95 là
+# 3,0 cm và 2,5°, trễ 0,02-0,03 s sau mỗi vòng quét.
+SPEED_LIMIT = 0.5                 # m/s
+TURN_LIMIT = 2.36                 # rad/s
+POSE_DELAY = (0.1, 0.3)           # s; chờ vòng quét kế tiếp đã mất 0,1 s, xe thật còn thêm Wi-Fi
+POSE_NOISE = (0.015, 0.022)       # m, rad: một nửa sai số p95
+
 
 def nominal_dynamics(robot):
     return (robot.mass, robot.izz, NOMINAL_FRICTION, robot.max_wheel_speed, NOMINAL_GAIN,
