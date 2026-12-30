@@ -10,6 +10,7 @@ if(BUILD_TESTING)
   find_package(launch_testing_ament_cmake REQUIRED)
   ament_add_pytest_test(test_config test/test_config.py)
   add_launch_test(test/test_drive.launch.py TIMEOUT 240)
+  add_launch_test(test/test_lidar.launch.py TIMEOUT 240)
 endif()
 
 ament_package()
