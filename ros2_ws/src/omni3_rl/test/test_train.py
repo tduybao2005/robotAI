@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from omni3_rl import policy, sim
+from omni3_rl import policy, sim, symmetry
 from omni3_rl.world import clearance, gazebo_room, make_room, sample
 
 os.environ.setdefault('SDL_VIDEODRIVER', 'dummy')        # vẽ vào bộ nhớ, không mở cửa sổ
@@ -53,7 +53,7 @@ def test_describe_shows_the_approved_network(tmp_path):
     code, out, err = run('--describe', cwd=tmp_path)
     assert code == 0, err
     assert out.strip() == policy.describe()
-    for number in ('25', '16', '3', '467'):
+    for number in ('25', '24', '3', '699'):
         assert number in out
     assert list(tmp_path.iterdir()) == []
 
@@ -68,11 +68,24 @@ def test_short_run_writes_outputs(tmp_path):
     assert {'generation', 'seed', 'gazebo_success', 'random_success', 'passed'} <= meta.keys()
     crowd, latest = policy.load(tmp_path / 'run' / 'latest.npz')
     assert crowd.shape == (32, policy.N_PARAMS)
+    # Mọi con trong đàn đều là mạng đối xứng: viết lại được bằng N_GENES gen.
+    each = symmetry.weights(np.eye(symmetry.N_GENES))
+    genes = np.linalg.lstsq(each.T, crowd.T, rcond=None)[0].T
+    assert symmetry.weights(genes) == pytest.approx(crowd)
     assert latest == {'generation': 5, 'progress': 1.0}
     rows = list(csv.DictReader(open(tmp_path / 'run' / 'log.csv')))
     assert [int(r['generation']) for r in rows] == list(range(6))
     assert all(float(r['best']) >= float(r['mean']) for r in rows)
     assert 'Phòng Gazebo' in out and 'Phòng ngẫu nhiên' in out
+
+
+def test_average_of_the_best_quarter_sits_the_exam(train):
+    # Điểm trên 32 đề phần lớn là may rủi; lấy trung bình nhiều con giỏi thì phần may rủi triệt tiêu.
+    crowd = np.arange(16.0)[:, None] * np.ones(policy.N_PARAMS)
+    fitness = np.array([0, 9, 1, 8, 2, 7, 3, 6, *[-1] * 8])
+    chosen = train.finalists(crowd, fitness)[:, 0]
+    assert chosen[:train.EXAM_FINALISTS].tolist() == [1, 3, 5, 7, 6, 4]
+    assert chosen[train.EXAM_FINALISTS:].tolist() == [(1 + 3 + 5 + 7) / 4]
 
 
 def test_default_folder_is_new_every_time(tmp_path):
@@ -138,6 +151,44 @@ def test_final_exam_reports_every_row(train, robot, capsys):
     assert marks['blocked_collision'] == 0
 
 
+def spinner():
+    """Mạng chỉ biết xoay tại chỗ, khoảng 1,6 rad/s."""
+    w = np.zeros(policy.N_PARAMS)
+    for wheel in range(3):
+        w[policy.N_HIDDEN * (policy.N_INPUTS + 1) + (wheel + 1) * (policy.N_HIDDEN + 1) - 1] = 0.2
+    return w
+
+
+def test_turn_limit_is_for_training_only(train, robot, monkeypatch, tmp_path):
+    limits, evaluate = [], sim.evaluate
+
+    def spy(*args, max_turn=math.inf, **kwargs):
+        limits.append(max_turn)
+        return evaluate(*args, max_turn=max_turn, **kwargs)
+    monkeypatch.setattr(sim, 'evaluate', spy)
+    monkeypatch.setattr(sys, 'argv', ['train.py', *TINY, '--generations', '2',
+                                      '--out', str(tmp_path)])
+    train.evolve(train.parse_args(), robot)
+    assert set(limits) == {sim.MAX_TURN}
+    # Bài thi chạy như xe thật: xoay bao nhiêu vòng cũng phải đo đủ.
+    marks = train.final_exam(spinner(), robot, 3)
+    assert marks['turned_p95'] > 600 and not marks['passed']
+
+
+def test_watch_stops_a_spinning_car(watch, tmp_path):
+    policy.save(tmp_path / 'spinner.npz', spinner(), {})
+    window = watch.Window(tmp_path / 'spinner.npz', seed=1)
+    assert set(window.status) == {sim.GAVE_UP}
+    assert window.length < 6
+
+
+def test_shipped_champion_passes_the_exam(train, robot):
+    champion, meta = policy.load(PKG / 'models' / 'champion.npz')
+    seed = 1234
+    assert meta['seed'] != seed       # đề thi khác với lúc train
+    assert train.final_exam(champion, robot, seed)['passed'] is True
+
+
 def graded(train, robot, success, turned=0.0, spinning=0.0):
     """Chấm kết quả giả; success(hướng, thứ tự) -> tới đích hay không."""
     runs = {}
@@ -170,6 +221,34 @@ def test_exam_finds_too_much_turning(train, robot):
     rows, marks = graded(train, robot, lambda d, i: True, turned=math.radians(100), spinning=0.02)
     assert not verdict(rows, 'Tự xoay') and not verdict(rows, 'Xoay quá nhanh')
     assert marks['passed'] is False
+
+
+def test_exam_measures_how_close_the_tightest_row_is(train, robot):
+    _, marks = graded(train, robot, lambda d, i: True, turned=math.radians(80))
+    assert marks['worst'] == pytest.approx(80 / 90) and marks['passed']
+    _, marks = graded(train, robot, lambda d, i: True, turned=math.radians(80), spinning=0.02)
+    assert marks['worst'] == pytest.approx(2) and not marks['passed']
+    _, marks = graded(train, robot, lambda d, i: i % 10 != 0)    # tới đích 90%, phòng Gazebo cần 98%
+    assert marks['worst'] == pytest.approx(5) and not marks['passed']
+
+
+def test_training_returns_every_exam_winner(train, robot, monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, 'argv', ['train.py', *TINY, '--generations', '11',
+                                      '--out', str(tmp_path)])
+    candidates = train.evolve(train.parse_args(), robot)
+    assert 1 <= len(candidates) <= 3                             # thi ở thế hệ 0, 5, 10
+    assert len({weights.tobytes() for _, weights, _ in candidates}) == len(candidates)
+    best, weights, meta = max(candidates, key=lambda c: c[0])
+    champion, saved = policy.load(tmp_path / 'champion.npz')
+    assert (champion == weights).all() and saved == meta and meta['exam'] == best
+
+
+def test_last_round_prefers_the_safest_not_the_luckiest(train, robot, straight):
+    # Lúc train, mạng đâm thẳng này được điểm cao hơn nhờ may; vòng chung kết phải loại nó.
+    good, _ = policy.load(PKG / 'models' / 'champion.npz')
+    candidates = [(2.0, good, {'generation': 1}), (2.5, straight, {'generation': 2})]
+    champion, meta = train.last_round(candidates, robot, seed=0)
+    assert (champion == good).all() and meta == {'generation': 1}
 
 
 def test_direction_is_counted_from_wheel_1(train, robot):

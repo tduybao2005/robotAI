@@ -19,7 +19,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from omni3_rl import ga, policy, sim
+from omni3_rl import ga, policy, sim, symmetry
 from omni3_rl._numba import set_num_threads
 from omni3_rl.robot_model import load_robot
 from omni3_rl.world import Room, gazebo_room, line_clearance, sample, training_set
@@ -27,7 +27,10 @@ from omni3_rl.world import Room, gazebo_room, line_clearance, sample, training_s
 EXAM_EVERY = 5                    # thế hệ
 EXAM_FINALISTS = 6
 EXAM_SIZE = 300
-EXAM_SEED, FINAL_SEED = 1_000_000, 2_000_000  # seed nhiễu lidar; lúc train dùng số thế hệ
+LAST_FINALISTS = 12               # vòng chung kết sau khi train xong
+LAST_SIZE = 2000                  # số đề mỗi loại
+# Seed nhiễu lidar; lúc train dùng số thế hệ.
+EXAM_SEED, FINAL_SEED, LAST_SEED = 1_000_000, 2_000_000, 3_000_000
 
 
 def parse_args():
@@ -59,11 +62,21 @@ def save(path, weights, meta):
     os.replace(temporary, path)
 
 
+def finalists(crowd, fitness):
+    """Vài con đầu bảng, và trung bình của một phần tư đàn giỏi nhất.
+
+    Điểm trên vài chục đề phần lớn là may rủi; lấy trung bình nhiều con giỏi thì phần may rủi triệt tiêu.
+    """
+    ranked = crowd[np.argsort(-fitness)]
+    return np.concatenate([ranked[:EXAM_FINALISTS],
+                           ranked[:max(len(crowd) // 4, 1)].mean(axis=0, keepdims=True)])
+
+
 def evolve(args, robot):
-    """Trả về (trọng số quán quân, meta), hoặc (None, None) nếu bị dừng trước lần thi đầu."""
+    """Trả về [(điểm thi, trọng số, meta), ...] của con đứng đầu từng lần thi; bị dừng thì trả về []."""
     rng = np.random.default_rng(args.seed)
     exam = training_set(np.random.default_rng([args.seed, EXAM_SEED]), EXAM_SIZE, robot, 1.0)
-    champion, meta = None, None
+    candidates, best_mark = [], -math.inf
     pop = ga.first_generation(args.pop, rng)
     with open(args.out / 'log.csv', 'w', newline='') as f:
         log = csv.writer(f)
@@ -73,24 +86,29 @@ def evolve(args, robot):
                 began = time.perf_counter()
                 progress = generation / max(args.generations - 1, 1)
                 tasks = training_set(rng, args.scenarios, robot, progress)
-                fitness = sim.evaluate(pop, tasks, robot, seed=generation).fitness.mean(axis=1)
-                save(args.out / 'latest.npz', pop, {'generation': generation, 'progress': progress})
+                crowd = symmetry.weights(pop)
+                fitness = sim.evaluate(crowd, tasks, robot, seed=generation,
+                                       max_turn=sim.MAX_TURN).fitness.mean(axis=1)
+                save(args.out / 'latest.npz', crowd, {'generation': generation, 'progress': progress})
 
                 note, scores = '', ('', '')
                 if generation % EXAM_EVERY == 0 or generation == args.generations - 1:
-                    # Điểm trên vài chục đề quá nhiễu để chọn quán quân: cho vài con đầu bảng thi lại.
-                    finalists = pop[np.argsort(-fitness)[:EXAM_FINALISTS]]
-                    result = sim.evaluate(finalists, exam, robot, seed=EXAM_SEED)
+                    # Điểm trên vài chục đề quá nhiễu để chọn quán quân: cho thi lại trên đề riêng.
+                    chosen = finalists(crowd, fitness)
+                    result = sim.evaluate(chosen, exam, robot, seed=EXAM_SEED, max_turn=sim.MAX_TURN)
                     marks = result.fitness.mean(axis=1)
                     top = int(np.argmax(marks))
                     success = float(result.success[top][exam.reachable].mean())
                     scores = (f'{marks[top]:.4f}', f'{success:.4f}')
                     note = f' | thi {marks[top]:.3f}, tới đích {success:.1%}'
-                    if meta is None or marks[top] > meta['exam']:
-                        champion = finalists[top].copy()
-                        meta = {'generation': generation, 'seed': args.seed,
-                                'exam': float(marks[top]), 'exam_success': success}
-                        save(args.out / 'champion.npz', champion, meta)
+                    winner, mark = chosen[top].copy(), float(marks[top])
+                    meta = {'generation': generation, 'seed': args.seed,
+                            'exam': mark, 'exam_success': success}
+                    if not any(np.array_equal(winner, weights) for _, weights, _ in candidates):
+                        candidates.append((mark, winner, meta))
+                    if mark > best_mark:
+                        best_mark = mark
+                        save(args.out / 'champion.npz', winner, meta)
                         note += '  <- quán quân mới'
 
                 best, mean = float(fitness.max()), float(fitness.mean())
@@ -102,10 +120,11 @@ def evolve(args, robot):
                       f'trung bình {mean:.3f}, {seconds:.2f} s{note}', flush=True)
         except KeyboardInterrupt:
             print('\nĐã dừng theo Ctrl+C.')
-            if champion is not None:
+            if candidates:
+                _, _, meta = max(candidates, key=lambda c: c[0])
                 print(f'Quán quân (thế hệ {meta["generation"] + 1}): {args.out / "champion.npz"}')
-            return None, None
-    return champion, meta
+            return []
+    return candidates
 
 
 class Row(NamedTuple):
@@ -124,8 +143,11 @@ def first_direction(tasks):
 
 
 def grade(runs, robot):
-    """runs: {'gazebo' | 'random' | 'blocked': (đề, kết quả của một mạng)} -> (các dòng, điểm)."""
-    rows, marks = [], {}
+    """runs: {'gazebo' | 'random' | 'blocked': (đề, kết quả của một mạng)} -> (các dòng, điểm).
+
+    marks['worst'] là dòng sát ngưỡng nhất: 0,5 = mới dùng nửa mức cho phép, trên 1 = trượt.
+    """
+    rows, marks, used = [], {}, []
 
     def rate(key, name, chosen, result, need, limit):
         success = float(result.success[0][chosen].mean())
@@ -135,6 +157,9 @@ def grade(runs, robot):
             name, '-' if need is None else f'{success:.1%} (cần {need:.0%})',
             f'{collision:.1%} (tối đa {limit:.0%})',
             collision <= limit and (need is None or success >= need)))
+        used.append(collision / limit)
+        if need is not None:
+            used.append((1 - success) / (1 - need))
 
     for key, name, room, need, limit in (
             ('gazebo', 'Phòng Gazebo, A và B cách vật cản >= 0.25 m', 'phòng Gazebo', 0.98, 0.01),
@@ -167,17 +192,43 @@ def grade(runs, robot):
     rows.append(Row('Xoay quá nhanh', f'{marks["spinning"]:.1%} thời gian (tối đa 1%)', '-',
                     marks['spinning'] <= 0.01))
     marks['passed'] = all(row.passed for row in rows)
+    marks['worst'] = max(*used, marks['direction_gap'] / 0.03, marks['turned_p95'] / 90,
+                         marks['spinning'] / 0.01)
     return rows, marks
+
+
+def exam_sets(rng, robot, size, blocked):
+    """Ba bộ đề của bài thi cuối; vòng chung kết dùng cùng loại đề, nhưng là đề khác."""
+    return {'gazebo': sample(rng, size, robot, room=gazebo_room(), min_clearance=0.25),
+            'random': sample(rng, size, robot, gazebo_share=0.0),
+            'blocked': sample(rng, blocked, robot, blocked_goals=1.0)}
+
+
+def take_exam(weights, sets, robot, seed):
+    return grade({key: (tasks, sim.evaluate(weights[None], tasks, robot, seed=seed))
+                  for key, tasks in sets.items()}, robot)
+
+
+def last_round(candidates, robot, seed):
+    """Chọn quán quân trong các con đứng đầu lúc train: con nào cách ngưỡng của bài thi xa nhất.
+
+    Điểm thi lúc train chỉ dựa trên vài trăm đề, con cao điểm nhất có thể chỉ là con may nhất.
+    """
+    ranked = sorted(candidates, key=lambda c: -c[0])[:LAST_FINALISTS]
+    if len(ranked) == 1:
+        return ranked[0][1:]
+    print(f'\nVòng chung kết: {len(ranked)} mạng, mỗi mạng {3 * LAST_SIZE} đề', flush=True)
+    sets = exam_sets(np.random.default_rng([seed, LAST_SEED]), robot, LAST_SIZE, LAST_SIZE)
+    worst = [take_exam(weights, sets, robot, LAST_SEED)[1]['worst'] for _, weights, _ in ranked]
+    for (_, _, meta), value in zip(ranked, worst):
+        print(f'  thế hệ {meta["generation"] + 1}: dòng sát ngưỡng nhất dùng {value:.0%} mức cho phép')
+    return ranked[int(np.argmin(worst))][1:]
 
 
 def final_exam(champion, robot, seed):
     """Chấm trên đề chưa từng dùng để train hay chọn quán quân, in bảng, trả về điểm."""
-    rng = np.random.default_rng([seed, FINAL_SEED])
-    sets = {'gazebo': sample(rng, 1000, robot, room=gazebo_room(), min_clearance=0.25),
-            'random': sample(rng, 1000, robot, gazebo_share=0.0),
-            'blocked': sample(rng, 200, robot, blocked_goals=1.0)}
-    rows, marks = grade({key: (tasks, sim.evaluate(champion[None], tasks, robot, seed=FINAL_SEED))
-                         for key, tasks in sets.items()}, robot)
+    sets = exam_sets(np.random.default_rng([seed, FINAL_SEED]), robot, 1000, 200)
+    rows, marks = take_exam(champion, sets, robot, FINAL_SEED)
     print(f'\n{"Bài thi cuối":<46}{"Tới đích":>32}{"Va chạm":>20}')
     for row in rows:
         print(f'{row.name:<46}{row.success:>32}{row.collision:>20}  '
@@ -201,11 +252,12 @@ def main():
         [sys.executable, str(Path(__file__).with_name('watch.py')), str(args.out)],
         start_new_session=True)
 
-    champion, meta = evolve(args, robot)
-    if champion is None:
+    candidates = evolve(args, robot)
+    if not candidates:
         if window:
             window.terminate()
         return
+    champion, meta = last_round(candidates, robot, args.seed)
     meta |= final_exam(champion, robot, args.seed)
     save(args.out / 'champion.npz', champion, meta)
     print(f'\nQuán quân (thế hệ {meta["generation"] + 1}): {args.out / "champion.npz"}')

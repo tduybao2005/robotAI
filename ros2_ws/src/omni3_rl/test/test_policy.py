@@ -31,7 +31,7 @@ def polar(r, deg):
 
 
 def test_size():
-    assert (policy.N_INPUTS, policy.N_HIDDEN, policy.N_OUTPUTS, policy.N_PARAMS) == (25, 16, 3, 467)
+    assert (policy.N_INPUTS, policy.N_HIDDEN, policy.N_OUTPUTS, policy.N_PARAMS) == (25, 24, 3, 699)
 
 
 def test_only_needs_math_and_numpy():
@@ -53,13 +53,20 @@ def test_sectors_start_at_wheel_1_clockwise(deg, sector):
 
 
 def test_clearance_is_measured_from_hull():
-    assert observe([(HULL + 0.5, 0)])[3] == pytest.approx(0.5, abs=0.01)
+    assert observe([(HULL + 0.5, 0)])[3] == pytest.approx(0.5 ** 3, abs=0.01)
     assert observe([(HULL + 1.1, 0)])[3] == 0
     assert observe([(HULL - 0.01, 0)])[3] == 1
 
 
+def test_input_is_steep_near_an_obstacle():
+    # Phải phanh ở 5 cm mà vẫn được đi ở 20 cm: hai số này gần nhau thì mạng không phân biệt nổi.
+    near, middle, far = (observe([(HULL + d, 0)])[3] for d in (0.05, 0.20, 0.80))
+    assert near - middle > 0.3
+    assert far < 0.05
+
+
 def test_nearest_obstacle_in_a_sector_wins():
-    assert observe([polar(HULL + 0.2, 3), polar(HULL + 0.7, -3)])[3] == pytest.approx(0.8)
+    assert observe([polar(HULL + 0.2, 3), polar(HULL + 0.7, -3)])[3] == pytest.approx(0.8 ** 3)
 
 
 @pytest.mark.parametrize('bad', [math.inf, math.nan, 0.0])
@@ -71,7 +78,7 @@ def test_minus_inf_means_closer_than_range_min():
     ranges = [math.inf] * 500
     ranges[250] = -math.inf          # thẳng trước lidar
     # Vật ở cách lidar 5 cm, tức cách mép xe chừng 1 cm.
-    assert observe(ranges=ranges)[3] == pytest.approx(1 - (LIDAR_X + 0.05 - HULL), abs=1e-6)
+    assert observe(ranges=ranges)[3] == pytest.approx((1 - (LIDAR_X + 0.05 - HULL)) ** 3, abs=1e-6)
 
 
 def test_distance_saturates_at_one_meter():
@@ -171,13 +178,13 @@ def test_save_and_load(tmp_path):
 
 def test_load_rejects_wrong_size(tmp_path):
     np.savez(tmp_path / 'bad.npz', weights=np.zeros(418))
-    with pytest.raises(ValueError, match='467.*418'):
+    with pytest.raises(ValueError, match='699.*418'):
         policy.load(tmp_path / 'bad.npz')
 
 
 def test_describe_lists_every_input_and_output():
     text = policy.describe()
-    for word in ('25', '16', '3', '467', '18 hướng', 'Khoảng cách tới B', 'phía bánh', 'vừa gửi',
+    for word in ('25', '24', '3', '699', '18 hướng', 'Khoảng cách tới B', 'phía bánh', 'vừa gửi',
                  '/omni3/cmd_vel'):
         assert word in text, word
     for word in ('vx', 'vy', 'm/s'):

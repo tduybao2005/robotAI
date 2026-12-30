@@ -124,7 +124,7 @@ class Window:
             self.show(self.tasks, self.index + 1)
 
     def show(self, tasks, index=0):
-        """Cho cả đàn chạy một đề."""
+        """Cho cả đàn chạy một đề, cùng luật với lúc train."""
         self.tasks, self.index, self.message = tasks, index, ''
         self.room = Room(tasks.rooms[index], tasks.boxes[index], tasks.cyls[index])
         self.has_champion = self.champion is not None
@@ -132,7 +132,8 @@ class Window:
         if self.has_champion:
             crowd = np.concatenate([crowd, self.champion[None]])
         self.poses, self.status = sim.trace(crowd, tasks, index, self.robot,
-                                            seed=int(self.rng.integers(2**31)))
+                                            seed=int(self.rng.integers(2**31)),
+                                            max_turn=sim.MAX_TURN)
         # Xe đứng yên từ lúc xong; bước cuối cùng còn chuyển động là lúc đổi màu.
         moving = (np.diff(self.poses, axis=1) != 0).any(axis=2)
         steps = np.arange(1, moving.shape[1] + 1)

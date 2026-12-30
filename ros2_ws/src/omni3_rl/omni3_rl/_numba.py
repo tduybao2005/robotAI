@@ -9,9 +9,9 @@ _hidden = {name: sys.modules.pop(name) for name in list(sys.modules)
            if name == 'coverage' or name.startswith('coverage.')}
 sys.modules['coverage'] = None
 try:
-    from numba import get_num_threads, njit, prange, set_num_threads
+    from numba import get_num_threads, njit, parallel_chunksize, prange, set_num_threads
 finally:
     del sys.modules['coverage']
     sys.modules.update(_hidden)
 
-__all__ = ['get_num_threads', 'njit', 'prange', 'set_num_threads']
+__all__ = ['get_num_threads', 'njit', 'parallel_chunksize', 'prange', 'set_num_threads']

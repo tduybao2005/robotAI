@@ -6,7 +6,7 @@ from typing import NamedTuple
 import numpy as np
 
 from omni3_rl import policy
-from omni3_rl._numba import njit, prange
+from omni3_rl._numba import njit, parallel_chunksize, prange
 
 DT = 0.01                         # bước vật lý, bằng nhịp bộ điều khiển trong Gazebo
 GRAVITY = 9.81
@@ -149,6 +149,7 @@ CLOSE = 0.04                      # mép xe cách vật cản dưới mức này
 TRAIN_RAYS = 90                   # 5 tia mỗi hướng, thay cho 500 tia của lidar thật
 STEPS_PER_DECISION = round(policy.PERIOD / DT)
 HISTORY = 64                      # bước, dài hơn độ trễ tọa độ lớn nhất
+MAX_TURN = 2 * math.pi            # lúc train, xe xoay tổng cộng quá một vòng là hỏng lượt
 
 RUNNING, ARRIVED, CRASHED, GAVE_UP = 0, 1, 2, 3
 
@@ -171,7 +172,8 @@ arrived = njit(policy.arrived)
 
 
 @njit
-def _episode(weights, bounds, boxes, cyls, start, goal, dyn, noise, pose_noise, body, sensor, poses):
+def _episode(weights, bounds, boxes, cyls, start, goal, dyn, noise, pose_noise, body, sensor,
+             max_turn, poses):
     """Một robot chạy một đề. Ghi vị trí thật mỗi 0,1 s vào poses nếu poses không rỗng.
 
     Mạng nhận /scan hiện tại nhưng tọa độ cũ và có sai số; va chạm tính theo vị trí thật.
@@ -213,7 +215,8 @@ def _episode(weights, bounds, boxes, cyls, start, goal, dyn, noise, pose_noise, 
             best_distance, best_at = distance, k
         if status == RUNNING and arrived(track, goal[0], goal[1]):
             status = ARRIVED
-        elif status == RUNNING and (k - best_at) * policy.PERIOD >= policy.STUCK_TIME:
+        elif status == RUNNING and (turned > max_turn or
+                                    (k - best_at) * policy.PERIOD >= policy.STUCK_TIME):
             status = GAVE_UP
         if status != RUNNING or k == decisions:
             break
@@ -253,7 +256,11 @@ def _episode(weights, bounds, boxes, cyls, start, goal, dyn, noise, pose_noise, 
 
 @njit
 def penalty(close, jerk, turned, fast):
-    return min(0.8, 0.3 * close + 0.2 * jerk + 0.3 * min(turned / math.pi, 1.0) + 0.5 * fast)
+    """Góc xoay trừ đều 0,6 mỗi vòng, không có trần: có trần thì GA thấy xoay 1 vòng hay 5 vòng như
+    nhau và học kiểu vừa đi vừa xoay. Các khoản khác cộng lại luôn dưới 0,4, để lượt tới được B (xoay
+    dưới MAX_TURN) vẫn hơn mọi lượt không tới."""
+    others = 0.3 * close + 0.2 * jerk + 0.5 * fast
+    return 0.4 * others / (0.4 + others) + 0.3 * turned / math.pi
 
 
 @njit
@@ -270,14 +277,14 @@ def score(status, time, remaining, lost, seconds, reachable):
 
 @njit(parallel=True)
 def _evaluate(pop, rooms, boxes, cyls, start, goal, dyn, reachable, noise, pose_noise, body, sensor,
-              seconds, out, status):
+              seconds, max_turn, out, status):
     people, tasks = status.shape
     # Đi theo đề trước, cá thể sau, để việc nặng nhẹ chia đều cho các luồng.
     for job in prange(people * tasks):
         p, s = job % people, job // people
         end, t, remaining, close, jerk, turned, fast, spinning = _episode(
             pop[p], rooms[s], boxes[s], cyls[s], start[s], goal[s], dyn[s], noise[s], pose_noise[s],
-            body, sensor, np.empty((0, 3)))
+            body, sensor, max_turn, np.empty((0, 3)))
         status[p, s] = end
         lost = penalty(close, jerk, turned, fast)
         out[0, p, s] = score(end, t, remaining, lost, seconds, reachable[s])
@@ -285,11 +292,11 @@ def _evaluate(pop, rooms, boxes, cyls, start, goal, dyn, reachable, noise, pose_
 
 
 @njit(parallel=True)
-def _trace(pop, bounds, boxes, cyls, start, goal, dyn, noise, pose_noise, body, sensor, poses,
-           status):
+def _trace(pop, bounds, boxes, cyls, start, goal, dyn, noise, pose_noise, body, sensor, max_turn,
+           poses, status):
     for p in prange(pop.shape[0]):
         status[p] = _episode(pop[p], bounds, boxes, cyls, start, goal, dyn, noise, pose_noise, body,
-                             sensor, poses[p])[0]
+                             sensor, max_turn, poses[p])[0]
 
 
 def _noise(robot, seed, index, decisions):
@@ -304,24 +311,31 @@ def _sensor(robot):
     return np.array([robot.lidar_x, robot.hull_radius, robot.range_min, robot.range_max])
 
 
-def evaluate(pop, scenarios, robot, seconds=20.0, seed=0):
-    """Cho mọi cá thể chạy mọi đề. Robot đi xuyên qua nhau nên điểm không phụ thuộc cả đàn."""
+def evaluate(pop, scenarios, robot, seconds=20.0, seed=0, max_turn=math.inf):
+    """Cho mọi cá thể chạy mọi đề. Robot đi xuyên qua nhau nên điểm không phụ thuộc cả đàn.
+
+    max_turn: xoay tổng cộng quá mức này (rad) thì dừng lượt, coi như bỏ cuộc. Xe thật không có luật
+    này nên chỉ dùng lúc train.
+    """
     decisions = round(seconds / policy.PERIOD)
     shape = (len(pop), len(scenarios.goal))
     out, status = np.empty((5, *shape)), np.empty(shape, np.int64)
     noise, pose_noise = (np.stack(a) for a in zip(
         *(_noise(robot, seed, i, decisions) for i in range(shape[1]))))
-    _evaluate(np.ascontiguousarray(pop, float), *scenarios, noise, pose_noise,
-              body_constants(robot), _sensor(robot), seconds, out, status)
+    # Chia việc từng khúc nhỏ, luồng nào rảnh thì lấy: CPU có nhân nhanh nhân chậm, chia đều thì nhân
+    # nhanh ngồi chờ.
+    with parallel_chunksize(8):
+        _evaluate(np.ascontiguousarray(pop, float), *scenarios, noise, pose_noise,
+                  body_constants(robot), _sensor(robot), seconds, float(max_turn), out, status)
     fitness, time, turned, fast, spinning = out
     return Result(fitness, status == ARRIVED, status == CRASHED, time, turned, fast, spinning)
 
 
-def trace(pop, scenarios, index, robot, seconds=20.0, seed=0):
+def trace(pop, scenarios, index, robot, seconds=20.0, seed=0, max_turn=math.inf):
     """Vị trí từng 0,1 s của mọi cá thể trên một đề: (poses [cá thể, T + 1, 3], trạng thái)."""
     decisions = round(seconds / policy.PERIOD)
     poses, status = np.empty((len(pop), decisions + 1, 3)), np.empty(len(pop), np.int64)
     task = [column[index] for column in scenarios[:-1]]
     _trace(np.ascontiguousarray(pop, float), *task, *_noise(robot, seed, index, decisions),
-           body_constants(robot), _sensor(robot), poses, status)
+           body_constants(robot), _sensor(robot), float(max_turn), poses, status)
     return poses, status

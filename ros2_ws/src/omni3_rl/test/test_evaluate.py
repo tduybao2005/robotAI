@@ -86,7 +86,9 @@ def test_fitness_order(robot, straight):
 def test_staying_close_to_obstacles_costs(robot):
     still = np.zeros((1, policy.N_PARAMS))
     near = scenario(robot, EMPTY, (3 - robot.hull_radius - 0.03, 0, 0), (0, 0))
-    assert sim.evaluate(still, near, robot).fitness.item() == pytest.approx(-0.3, abs=1e-9)
+    always_close = sim.penalty(1.0, 0.0, 0.0, 0.0)
+    assert always_close == pytest.approx(0.4 * 0.3 / 0.7)
+    assert sim.evaluate(still, near, robot).fitness.item() == pytest.approx(-always_close, abs=1e-9)
 
 
 def test_unreachable_goal_rewards_not_crashing(robot, straight):
@@ -96,34 +98,57 @@ def test_unreachable_goal_rewards_not_crashing(robot, straight):
 
 
 def test_arrived_always_beats_timeout():
-    worst = sim.penalty(close=1.0, jerk=2.0, turned=100.0, fast=1.0)
-    assert worst == pytest.approx(0.8)
+    # Lúc train, lượt nào xoay quá MAX_TURN là dừng ở lần tính kế tiếp (0,1 s, dưới 8 rad/s).
+    worst = sim.penalty(close=1.0, jerk=2.0, turned=sim.MAX_TURN + 0.8, fast=1.0)
     slowest = sim.score(sim.ARRIVED, 20.0, 0.1, worst, 20.0, True)
     luckiest = sim.score(sim.RUNNING, 20.0, 0.0, 0.0, 20.0, True)
-    assert slowest == pytest.approx(1.2) and luckiest == pytest.approx(1.0)
+    assert slowest > luckiest == pytest.approx(1.0)
     assert sim.score(sim.GAVE_UP, 12.0, 0.3, 0.1, 20.0, True) == \
         sim.score(sim.RUNNING, 20.0, 0.3, 0.1, 20.0, True) == pytest.approx(0.6)
 
 
 def test_penalty_terms():
+    def bent(total):                  # phạt nhỏ gần như giữ nguyên, phạt lớn tiến dần về 0,4
+        return pytest.approx(0.4 * total / (0.4 + total))
+
     assert sim.penalty(0.0, 0.0, 0.0, 0.0) == 0
-    assert sim.penalty(0.5, 0.0, 0.0, 0.0) == pytest.approx(0.15)
-    assert sim.penalty(0.0, 0.5, 0.0, 0.0) == pytest.approx(0.1)
+    assert sim.penalty(0.5, 0.0, 0.0, 0.0) == bent(0.15)
+    assert sim.penalty(0.0, 0.5, 0.0, 0.0) == bent(0.1)
+    assert sim.penalty(0.0, 0.0, 0.0, 0.5) == bent(0.25)
+    assert sim.penalty(0.5, 0.5, 0.0, 0.5) == bent(0.5)
     assert sim.penalty(0.0, 0.0, math.pi / 2, 0.0) == pytest.approx(0.15)
-    assert sim.penalty(0.0, 0.0, 5.0, 0.0) == pytest.approx(0.3)
-    assert sim.penalty(0.0, 0.0, 0.0, 0.5) == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize('others', [(0.0, 0.0, 0.0), (0.5, 0.8, 1.0)])
+def test_every_extra_turn_costs_the_same(others):
+    # Từng chặn ở nửa vòng, nên đàn học kiểu vừa đi vừa xoay 5 vòng mỗi lượt mà không mất thêm điểm.
+    close, jerk, fast = others
+    costs = [sim.penalty(close, jerk, 2 * math.pi * turns, fast) for turns in range(7)]
+    assert np.diff(costs) == pytest.approx(0.6)
 
 
 def test_spinning_costs(robot):
-    # Cả hai đứng nguyên một chỗ tới lúc bỏ cuộc, chỉ khác là một xe tự xoay.
+    # Cả hai đứng nguyên một chỗ, chỉ khác là một xe tự xoay.
     s = scenario(robot, EMPTY, (0, 0, 0), (2, 0))
     still = sim.evaluate(np.zeros((1, policy.N_PARAMS)), s, robot)
     spinning = sim.evaluate(constant(0.2, 0.2, 0.2), s, robot)
     assert still.turned.item() == 0 and still.fitness.item() == pytest.approx(0, abs=1e-9)
-    assert spinning.fitness.item() == pytest.approx(-0.3, abs=0.01)
+    assert spinning.fitness.item() < -1
     poses, _ = sim.trace(constant(0.2, 0.2, 0.2), s, 0, robot)
     angle = np.abs(np.diff(poses[0, :, 2])).sum()
     assert angle > 12 and spinning.turned.item() == pytest.approx(angle, abs=1e-6)
+
+
+def test_too_much_turning_ends_the_trip_only_when_asked(robot):
+    s = scenario(robot, EMPTY, (0, 0, 0), (2, 0))
+    spin = constant(0.2, 0.2, 0.2)
+    free = sim.evaluate(spin, s, robot)
+    limited = sim.evaluate(spin, s, robot, max_turn=sim.MAX_TURN)
+    assert free.time.item() == pytest.approx(policy.STUCK_TIME, abs=0.11)
+    assert limited.time.item() < 5
+    assert sim.MAX_TURN < limited.turned.item() < sim.MAX_TURN + 0.8
+    assert not limited.success.item() and not limited.collision.item()
+    assert sim.trace(spin, s, 0, robot, max_turn=sim.MAX_TURN)[1].item() == sim.GAVE_UP
 
 
 def test_fast_counts_speed_and_turning(robot):

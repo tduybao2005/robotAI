@@ -15,7 +15,7 @@ DISTANCE = N_SECTORS              # vị trí của từng nhóm trong đầu v�
 GOAL_SIDE = DISTANCE + 1
 LAST = GOAL_SIDE + 3
 N_INPUTS = LAST + 3
-N_HIDDEN = 16
+N_HIDDEN = 24
 N_OUTPUTS = 3
 N_PARAMS = N_HIDDEN * (N_INPUTS + 1) + N_OUTPUTS * (N_HIDDEN + 1)
 HORIZON = 1.0                     # m, xa hơn thì coi như trống
@@ -46,7 +46,7 @@ def observe(ranges, angle_min, angle_step, lidar_x, hull_radius, range_min, goal
         free = max(math.hypot(x, y) - hull_radius, 0.0)
         if free < HORIZON:
             k = int(math.floor((WHEEL_ANGLES[0] - math.atan2(y, x)) / width + 0.5)) % N_SECTORS
-            out[k] = max(out[k], 1 - free / HORIZON)
+            out[k] = max(out[k], (1 - free / HORIZON) ** 3)  # dốc khi ở gần, để biết lúc nào phải phanh
 
     out[DISTANCE] = min(math.hypot(goal_x, goal_y), HORIZON)
     goal_angle = math.atan2(goal_y, goal_x)
@@ -94,7 +94,8 @@ Tính một lần mỗi {PERIOD:g} s, đúng nhịp của lidar.
 ĐẦU VÀO                 Số lượng  Ý nghĩa
 Vật cản quanh xe              {N_SECTORS}  {N_SECTORS} hướng, mỗi hướng {360 / N_SECTORS:g}°. Hướng 0 ở giữa bánh 1, đếm theo chiều
                                   kim đồng hồ: bánh 2 là hướng 6, bánh 3 là hướng 12.
-                                  0 = trống từ {HORIZON:g} m, 1 = sát mép xe.
+                                  0 = trống từ {HORIZON:g} m, 1 = sát mép xe. Càng gần càng tăng nhanh:
+                                  cách 50 cm là 0.13, 20 cm là 0.51, 5 cm là 0.86.
 Khoảng cách tới B              1  mét, xa hơn {HORIZON:g} m thì tính là {HORIZON:g}
 B nằm về phía bánh nào         3  mỗi bánh một số: 1 = B đúng phía bánh đó, -1 = phía ngược lại
 Lệnh 3 bánh vừa gửi            3  -1 tới 1
@@ -107,7 +108,7 @@ Mạng không biết x, y, góc xe hay bản đồ, và không dùng công thứ
 
 
 def save(path, weights, meta):
-    """Lưu một cá thể [467] hoặc cả đàn [n, 467]. meta: số và chuỗi."""
+    """Lưu một cá thể [699] hoặc cả đàn [n, 699]. meta: số và chuỗi."""
     with open(path, 'wb') as f:
         np.savez(f, weights=weights, **{f'meta_{k}': v for k, v in meta.items()})
 
