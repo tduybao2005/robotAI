@@ -130,15 +130,18 @@ Kết quả của mạng đang dùng:
 
 | Bài thi, trên đề chưa gặp | Tới đích | Va chạm |
 |---|---|---|
-| Phòng Gazebo | 99,7% (cần 98%) | 0,3% (tối đa 1%) |
-| Phòng Gazebo, đường thẳng bị chắn | 99,6% (cần 95%) | 0,4% (tối đa 3%) |
-| Phòng ngẫu nhiên | 99,2% (cần 95%) | 0,7% (tối đa 3%) |
-| Phòng ngẫu nhiên, đường thẳng bị chắn | 99,0% (cần 95%) | 0,9% (tối đa 3%) |
-| B không tới được | – | 1,0% (tối đa 5%) |
+| Phòng Gazebo | 99,5% (cần 98%) | 0,2% (tối đa 1%) |
+| Phòng Gazebo, đường thẳng bị chắn | 99,3% (cần 95%) | 0,3% (tối đa 3%) |
+| Phòng ngẫu nhiên | 98,6% (cần 95%) | 0,7% (tối đa 3%) |
+| Phòng ngẫu nhiên, đường thẳng bị chắn | 98,3% (cần 95%) | 1,0% (tối đa 3%) |
+| B không tới được, 200 đề | – | 5,0% (tối đa 5%); đo lại trên 3000 đề là 2,9% |
 
-Tới đích đều theo mọi hướng: hướng kém nhất chỉ thấp hơn trung bình 0,3 điểm. 95% số chuyến xe tự xoay
-tổng cộng không quá 57°. Trong Gazebo, xe đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 50/50, không va chạm,
-dừng cách B tối đa 12 cm.
+Tới đích đều theo mọi hướng: hướng kém nhất chỉ thấp hơn trung bình 0,5 điểm. 95% số chuyến xe tự xoay
+tổng cộng không quá 58°. Trong Gazebo, xe đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 49/50, không va chạm,
+dừng cách B tối đa 9 cm.
+
+Lượt còn lại xe bị kẹt: động cơ không quay khi lệnh dưới 10%, mà mạng đôi lúc ra lệnh nhỏ hơn mức đó khi B ở
+ngay sau vật cản. Xe đứng yên 10 giây rồi bỏ cuộc. Khi đó chọn một B khác ở chỗ trống cho xe đi ra rồi gửi lại.
 
 ## Topic
 

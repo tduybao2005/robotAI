@@ -178,6 +178,16 @@ def test_pose_delay_is_applied(robot, monkeypatch):
     assert stopped[1] - stopped[0] == pytest.approx(0.3 * 0.393, abs=0.01)
 
 
+def test_pose_error_holds_still_during_a_trip(robot):
+    # Trong Gazebo, xe đứng yên thì tọa độ lidar lệch 1-2 cm nhưng chỉ rung 1 mm. Nhiễu rung mạnh hơn
+    # sẽ lắc lệnh nhỏ vượt vùng chết của động cơ, che mất chuyện xe thật kẹt lại.
+    error = np.stack([sim._noise(robot, 0, trip, 200)[1] for trip in range(500)])
+    metres, radians = sim.POSE_NOISE
+    np.testing.assert_allclose(error.mean(axis=1).std(axis=0), [metres, metres, radians], rtol=0.1)
+    shake = error.std(axis=1).mean(axis=0)
+    assert np.all(shake < [0.001, 0.001, math.radians(0.1)]), shake
+
+
 def test_gives_up_after_10s_without_progress(robot):
     s = scenario(robot, EMPTY, (-2.5, 0, 0), (2.5, 0))
     still = sim.evaluate(np.zeros((1, policy.N_PARAMS)), s, robot)

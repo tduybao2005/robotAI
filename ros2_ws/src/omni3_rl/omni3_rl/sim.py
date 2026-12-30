@@ -24,7 +24,8 @@ GAIN_RANGE = (0.005, 0.02)
 SPEED_LIMIT = 0.5                 # m/s
 TURN_LIMIT = 2.36                 # rad/s
 POSE_DELAY = (0.1, 0.3)           # s; chờ vòng quét kế tiếp đã mất 0,1 s, xe thật còn thêm Wi-Fi
-POSE_NOISE = (0.015, 0.022)       # m, rad: một nửa sai số p95
+POSE_NOISE = (0.015, 0.022)       # m, rad: một nửa sai số p95; giữ nguyên suốt một lượt
+POSE_JITTER = 0.05                # phần của POSE_NOISE rung từng nhịp; xe đứng yên trong Gazebo rung 0,8 mm, 0,06°
 
 
 def nominal_dynamics(robot):
@@ -304,7 +305,8 @@ def _noise(robot, seed, index, decisions):
     rng = np.random.default_rng([seed, index])
     rays = robot.range_noise * rng.standard_normal((decisions, TRAIN_RAYS), dtype=np.float32)
     metres, radians = POSE_NOISE
-    return rays, rng.standard_normal((decisions, 3)) * [metres, metres, radians]
+    offset = rng.standard_normal(3) + POSE_JITTER * rng.standard_normal((decisions, 3))
+    return rays, offset * [metres, metres, radians]
 
 
 def _sensor(robot):
