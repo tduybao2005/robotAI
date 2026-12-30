@@ -15,6 +15,22 @@
   <xacro:property name="plate_bottom" value="${p.bracket.axis_to_base}"/>
   <xacro:property name="plate_top" value="${plate_bottom + p.plate.thickness}"/>
 
+  <!-- Có số cân cả xe thì phần chênh so với linh kiện dồn vào misc_mass. -->
+  <xacro:arg name="measured_total" default="${p.measured_total}"/>
+  <xacro:property name="measured_total" value="$(arg measured_total)"/>
+  <xacro:property name="parts_mass"
+                  value="${p.plate.mass + 3*(p.wheel.mass + p.motor.mass + p.bracket.mass + p.driver.mass)
+                           + p.pi.mass + p.lidar.mass + p.battery.mass}"/>
+  <xacro:if value="${measured_total == 'None'}">
+    <xacro:property name="misc_mass" value="${p.misc_mass}"/>
+  </xacro:if>
+  <xacro:unless value="${measured_total == 'None'}">
+    <xacro:property name="misc_mass" value="${measured_total - parts_mass}"/>
+    <xacro:if value="${misc_mass &lt; 0}">
+      ${xacro.fatal('measured_total = %.3f kg nhỏ hơn tổng linh kiện %.3f kg. Cân lại xe hoặc sửa khối lượng linh kiện trong robot_params.yaml.' % (measured_total, parts_mass))}
+    </xacro:if>
+  </xacro:unless>
+
   <material name="black"><color rgba="0.05 0.05 0.05 1"/></material>
   <material name="dark_gray"><color rgba="0.25 0.25 0.27 1"/></material>
   <material name="silver"><color rgba="0.65 0.65 0.68 1"/></material>
@@ -56,7 +72,7 @@
   <link name="base_link">
     <xacro:property name="plate_z" value="${plate_bottom + p.plate.thickness/2}"/>
     <!-- misc_mass (module hạ áp, dây, ốc) gộp vào giữa đế. -->
-    <xacro:property name="base_mass" value="${p.plate.mass + p.misc_mass}"/>
+    <xacro:property name="base_mass" value="${p.plate.mass + misc_mass}"/>
     <inertial>
       <origin xyz="0 0 ${plate_z}"/>
       <mass value="${base_mass}"/>
@@ -251,6 +267,26 @@
     </visual>
     <collision>
       <geometry><box size="${p.pi.size[0]} ${p.pi.size[1]} ${p.pi.size[2]}"/></geometry>
+    </collision>
+  </link>
+
+  <!-- ==================== Pin 3S 18650, giữa mặt trên mica ==================== -->
+
+  <joint name="battery_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="battery_link"/>
+    <origin xyz="0 0 ${plate_top + p.battery.size[2]/2}" rpy="0 0 ${radians(p.battery.yaw)}"/>
+  </joint>
+
+  <link name="battery_link">
+    <xacro:box_inertial mass="${p.battery.mass}"
+                        x="${p.battery.size[0]}" y="${p.battery.size[1]}" z="${p.battery.size[2]}"/>
+    <visual>
+      <geometry><box size="${p.battery.size[0]} ${p.battery.size[1]} ${p.battery.size[2]}"/></geometry>
+      <material name="blue"/>
+    </visual>
+    <collision>
+      <geometry><box size="${p.battery.size[0]} ${p.battery.size[1]} ${p.battery.size[2]}"/></geometry>
     </collision>
   </link>
 

@@ -76,13 +76,14 @@ Những số này đang **ước lượng** từ ảnh hoặc từ linh kiện c
 | Số đo | Đang dùng | Khóa trong YAML |
 |---|---|---|
 | Sàn → đáy mica | 49.5 mm | `bracket.axis_to_base` = số đo − 29 mm |
-| Tổng cân nặng | 1.146 kg, **chưa có pin** | bù phần chênh vào `misc_mass` |
+| Tổng cân nặng, gồm cả pin | 1.341 kg | điền số cân vào `measured_total`, phần chênh tự vào `misc_mass` |
+| Pin 3S 18650: kích thước, khối lượng, góc đặt | 65 × 56 × 19 mm, 150 g, 35° | `battery.size`, `battery.mass`, `battery.yaw` |
 | Mặt trên mica → vạch quét lidar | 31 mm | `lidar.scan_height` |
 | Kích thước hộp Pi, góc đặt quanh tâm mica | 93 × 63 × 28 mm, 125° | `pi.size`, `pi.angle`, `pi.yaw` |
 | Khối lượng mica | 215 g (tính từ thể tích) | `plate.mass` |
 | Bề dày ke L | 3 mm | `bracket.thickness` |
 | Động cơ: chiều dài, vị trí mặt trước | 60 mm, 85 mm từ tâm | `motor.length`, `motor.front_r` |
-| Khối lượng mỗi bánh, mỗi động cơ | 50 g, 95 g | `wheel.mass`, `motor.mass` |
+| Khối lượng mỗi bánh (gồm khớp nối), mỗi động cơ | 65 g, 95 g | `wheel.mass`, `motor.mass` |
 | Khớp nối động cơ – bánh: đường kính, đường kính trục | 13 mm, 4 mm | `coupling.diameter`, `coupling.shaft_diameter` |
 | Mạch cầu H: cọc đồng, linh kiện cao nhất | 5 mm, 10 mm | `driver.standoff`, `driver.parts_height` |
 

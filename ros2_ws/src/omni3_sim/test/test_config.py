@@ -46,6 +46,12 @@ def sdf(tmp_path_factory):
     return ET.fromstring(out)
 
 
+def test_gazebo_sees_the_full_mass(sdf):
+    # Khớp cố định bị gộp khi đổi sang SDF; khối lượng phải còn đủ.
+    masses = [float(m.text) for m in sdf.findall('.//link/inertial/mass')]
+    assert sum(masses) == pytest.approx(1.341, abs=0.001)
+
+
 def wheel_ode_friction(sdf, name):
     ode = sdf.find(f".//link[@name='wheel_{name}_link']/collision/surface/friction/ode")
     fdir1 = ode.find('fdir1')

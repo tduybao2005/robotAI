@@ -15,7 +15,7 @@ wheel:
   radius: 0.029
   width: 0.028
   gap: 0.004                  # mép trong khe -> mép trong bánh
-  mass: 0.050                 # [ƯỚC LƯỢNG]
+  mass: 0.065                 # [ƯỚC LƯỢNG] bánh nhựa 58 mm cùng loại 60 g + khớp nối nhôm 5 g
 
 motor:                        # GA25-370 12V 280RPM
   diameter: 0.025
@@ -23,7 +23,7 @@ motor:                        # GA25-370 12V 280RPM
   front_r: 0.085              # [ƯỚC LƯỢNG] tâm mica -> mặt trước động cơ
   max_velocity: 29.32         # 280 RPM
   max_effort: 0.196           # 2 kg·cm
-  mass: 0.095                 # [ƯỚC LƯỢNG]
+  mass: 0.095                 # [ƯỚC LƯỢNG] JGA25-370 có encoder cùng loại: 93–100 g
 
 coupling:                     # khớp nối nhôm giữa trục động cơ và bánh, khối lượng tính trong wheel.mass
   diameter: 0.013             # [ƯỚC LƯỢNG] đo từ ảnh mặt dưới
@@ -42,7 +42,7 @@ driver:                       # CCS-SHB12
   size: [0.070, 0.042, 0.0016] # tấm mạch: dài, rộng, dày
   parts_height: 0.010         # [ƯỚC LƯỢNG] linh kiện cao nhất (cầu đấu dây, tụ 470 µF nằm ngang)
   standoff: 0.005             # [ƯỚC LƯỢNG] cọc đồng
-  mass: 0.050
+  mass: 0.050                 # tài liệu hãng: khoảng 50 g
   # [r, góc, yaw]; trục x của mạch hướng ra phía cầu đấu dây
   front: [0.075, -10, -24]
   rear_left: [0.066, 120, 145]
@@ -67,4 +67,12 @@ pi:                           # Raspberry Pi 4 trong hộp tản nhiệt
   yaw: 35                     # [ƯỚC LƯỢNG] angle - 90: cạnh dài song song mép mica
   mass: 0.12                  # [ƯỚC LƯỢNG]
 
-misc_mass: 0.08               # [ƯỚC LƯỢNG] module hạ áp, dây, ốc. Gắn pin thì cộng vào đây.
+battery:                      # pin 3S 18650, đặt giữa mặt trên mica
+  size: [0.065, 0.056, 0.019] # [ƯỚC LƯỢNG]
+  yaw: 35                     # [ƯỚC LƯỢNG] song song hộp Pi
+  mass: 0.150                 # [ƯỚC LƯỢNG]
+
+misc_mass: 0.08               # [ƯỚC LƯỢNG] module hạ áp, dây, ốc
+
+# Cân cả xe (gồm pin) rồi điền số kg vào đây: misc_mass sẽ tự tính lại để tổng khớp số cân.
+measured_total: null

@@ -9,12 +9,13 @@ import pytest
 import xacro
 
 PKG = Path(__file__).resolve().parents[1]
+XACRO = str(PKG / 'urdf' / 'omni3.urdf.xacro')
 sys.path.insert(0, str(PKG / 'scripts'))
 
 from generate_meshes import load_params  # noqa: E402
 
 P = load_params()
-URDF = xacro.process_file(str(PKG / 'urdf' / 'omni3.urdf.xacro')).documentElement
+URDF = xacro.process_file(XACRO).documentElement
 SIDES = ('left', 'rear', 'right')
 DRIVERS = ('front', 'rear_left', 'rear_right')
 UNDERSIDE = 0.0495  # đáy mica so với sàn
@@ -167,10 +168,47 @@ def test_outer_edge_sits_inside_the_plate(name, gap):
     assert np.linalg.norm(corners, axis=1).max() < 0.120
 
 
+def total_mass(urdf):
+    return sum(float(children(i, 'mass')[0].getAttribute('value'))
+               for n in children(urdf, 'link') for i in children(n, 'inertial'))
+
+
 def test_total_mass():
-    masses = [float(children(i, 'mass')[0].getAttribute('value'))
-              for n in children(URDF, 'link') for i in children(n, 'inertial')]
-    assert sum(masses) == pytest.approx(1.146, abs=0.001)
+    assert total_mass(URDF) == pytest.approx(1.341, abs=0.001)
+
+
+def test_center_of_mass_and_inertia():
+    # Gộp mọi link về tâm xe bằng định lý dời trục song song.
+    mass, moment, izz = 0.0, np.zeros(3), 0.0
+    for n in children(URDF, 'link'):
+        for i in children(n, 'inertial'):
+            m = float(children(i, 'mass')[0].getAttribute('value'))
+            pose = in_footprint(n.getAttribute('name')) @ matrix(*origin(i))
+            inertia = children(i, 'inertia')[0]
+            local = np.diag([float(inertia.getAttribute(k)) for k in ('ixx', 'iyy', 'izz')])
+            mass += m
+            moment += m * pose[:3, 3]
+            izz += (pose[:3, :3] @ local @ pose[:3, :3].T)[2, 2] + m * (pose[:2, 3] @ pose[:2, 3])
+    assert moment / mass == pytest.approx([0.0034, 0.0053, 0.0468], abs=2e-4)
+    assert izz == pytest.approx(0.00817, abs=5e-5)
+
+
+def test_battery_is_clear_of_pi_and_lidar_view():
+    assert footprint_gap('battery_link', 'pi_link') > 0
+    assert footprint_gap('battery_link', 'lidar_link') > 0
+    assert visual_corners('battery_link')[:, 2].max() < in_footprint('lidar_link')[2, 3]
+
+
+def test_measured_total_goes_into_misc_mass():
+    weighed = xacro.process_file(XACRO, mappings={'measured_total': '1.500'}).documentElement
+    assert total_mass(weighed) == pytest.approx(1.500, abs=1e-6)
+
+
+def test_measured_total_below_parts_is_an_error(capsys):
+    # Cân ra nhẹ hơn tổng linh kiện: báo lỗi, đừng tạo khối lượng âm.
+    with pytest.raises((SystemExit, Exception)) as error:
+        xacro.process_file(XACRO, mappings={'measured_total': '1.000'})
+    assert 'measured_total' in str(error.value) + capsys.readouterr().err
 
 
 def test_plate_sits_on_brackets():
