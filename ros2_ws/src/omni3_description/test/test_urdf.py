@@ -121,6 +121,27 @@ def test_wheels_touch_ground():
         assert float(children(geom, 'cylinder')[0].getAttribute('radius')) == 0.029
 
 
+def test_shaft_and_coupling_join_motor_to_wheel():
+    # Trục và khớp nối thuộc link bánh nên quay cùng bánh; hai cái cùng trục với động cơ.
+    motor_face, bracket_face, wheel_face = 0.085, 0.088, 0.10819 - 0.014
+    for name in SIDES:
+        m = in_footprint(f'wheel_{name}_link')
+        spans = {}
+        for v in children(link(f'wheel_{name}_link'), 'visual'):
+            xyz, rpy = origin(v)
+            for c in children(children(v, 'geometry')[0], 'cylinder'):
+                if xyz[1:] == [0, 0]:
+                    assert rpy == pytest.approx([0, math.pi / 2, 0])
+                    r = np.linalg.norm(m[:2, 3]) + xyz[0]
+                    half = float(c.getAttribute('length')) / 2
+                    spans[float(c.getAttribute('radius'))] = (r - half, r + half)
+        assert set(spans) == {0.002, 0.0065}
+        assert spans[0.002] == pytest.approx((motor_face, wheel_face), abs=1e-5)
+        start, stop = spans[0.0065]
+        assert bracket_face < start < bracket_face + 0.002  # không cọ vào ke L đứng yên
+        assert stop == pytest.approx(wheel_face, abs=1e-5)
+
+
 def test_wheel_contact_is_a_thin_line_at_the_middle():
     # Tiếp xúc trải suốt 28 mm làm tốc độ xoay tại chỗ sai khoảng 11%.
     for name in SIDES:

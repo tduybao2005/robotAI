@@ -83,6 +83,7 @@ Những số này đang **ước lượng** từ ảnh hoặc từ linh kiện c
 | Bề dày ke L | 3 mm | `bracket.thickness` |
 | Động cơ: chiều dài, vị trí mặt trước | 60 mm, 85 mm từ tâm | `motor.length`, `motor.front_r` |
 | Khối lượng mỗi bánh, mỗi động cơ | 50 g, 95 g | `wheel.mass`, `motor.mass` |
+| Khớp nối động cơ – bánh: đường kính, đường kính trục | 13 mm, 4 mm | `coupling.diameter`, `coupling.shaft_diameter` |
 | Mạch cầu H: cọc đồng, linh kiện cao nhất | 5 mm, 10 mm | `driver.standoff`, `driver.parts_height` |
 
 Hộp Pi thật mà cao hơn vạch quét thì lidar sẽ có góc mù phía sau bên trái, trong mô phỏng cũng vậy.

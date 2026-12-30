@@ -25,6 +25,11 @@ motor:                        # GA25-370 12V 280RPM
   max_effort: 0.196           # 2 kg·cm
   mass: 0.095                 # [ƯỚC LƯỢNG]
 
+coupling:                     # khớp nối nhôm giữa trục động cơ và bánh, khối lượng tính trong wheel.mass
+  diameter: 0.013             # [ƯỚC LƯỢNG] đo từ ảnh mặt dưới
+  shaft_diameter: 0.004       # [ƯỚC LƯỢNG] trục GA25-370
+  gap: 0.001                  # [ƯỚC LƯỢNG] ke L -> khớp nối
+
 bracket:                      # ke L gắn động cơ
   length: 0.033
   width: 0.0265

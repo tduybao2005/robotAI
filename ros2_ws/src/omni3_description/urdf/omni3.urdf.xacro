@@ -96,6 +96,26 @@
         <geometry><mesh filename="package://omni3_description/meshes/omni_wheel.stl"/></geometry>
         <material name="dark_gray"/>
       </visual>
+      <!-- Trục động cơ và khớp nối nhôm, quay cùng bánh. x tính từ tâm bánh. -->
+      <xacro:property name="wheel_face" value="${-p.wheel.width/2}"/>
+      <xacro:property name="motor_face" value="${p.motor.front_r - wheel_center_radius}"/>
+      <xacro:property name="coupling_start" value="${motor_face + p.bracket.thickness + p.coupling.gap}"/>
+      <visual>
+        <origin xyz="${(motor_face + wheel_face)/2} 0 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="${p.coupling.shaft_diameter/2}" length="${wheel_face - motor_face}"/></geometry>
+        <material name="silver"/>
+      </visual>
+      <visual>
+        <origin xyz="${(coupling_start + wheel_face)/2} 0 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="${p.coupling.diameter/2}" length="${wheel_face - coupling_start}"/></geometry>
+        <material name="silver"/>
+      </visual>
+      <!-- Ốc hãm: nhìn nó là biết bánh đang quay. -->
+      <visual>
+        <origin xyz="${(coupling_start + wheel_face)/2} 0 ${p.coupling.diameter/2 + 0.001}"/>
+        <geometry><cylinder radius="0.002" length="0.002"/></geometry>
+        <material name="dark_gray"/>
+      </visual>
       <!-- Trụ mỏng, không phải cả bề dày bánh: bánh thật chạm sàn luân phiên hai hàng con lăn,
            trung bình đúng ở giữa. Tiếp xúc trải 28 mm làm tốc độ xoay tại chỗ sai khoảng 11%. -->
       <collision>
