@@ -9,13 +9,7 @@ import pytest
 from ament_index_python.packages import get_package_share_directory
 
 from omni3_rl import sim
-from omni3_rl.robot_model import load_robot
 from omni3_rl.world import load_sdf_room
-
-
-@pytest.fixture(scope='module')
-def robot():
-    return load_robot()
 
 
 @pytest.fixture(scope='module')

@@ -8,8 +8,7 @@ from typing import NamedTuple
 import numpy as np
 from ament_index_python.packages import get_package_share_directory
 
-from omni3_rl._numba import njit
-from omni3_rl.sim import GAIN_RANGE, nominal_dynamics
+from omni3_rl.sim import GAIN_RANGE, clearance_at, nominal_dynamics
 
 MAX_BOXES, MAX_CYLS = 6, 4
 MIN_GAP = 0.45                    # khe hẹp nhất trong phòng ngẫu nhiên, xe rộng 0.25 m
@@ -90,25 +89,9 @@ def gazebo_room():
     return load_sdf_room(Path(get_package_share_directory('omni3_sim'), 'worlds', 'room.sdf'))
 
 
-# ==================== Hình học ====================
-
-@njit
-def _clearance(bounds, boxes, cyls, x, y):
-    d = min(x - bounds[0], bounds[1] - x, y - bounds[2], bounds[3] - y)
-    for i in range(boxes.shape[0]):
-        if boxes[i, 2] > 0:
-            dx = abs(x - boxes[i, 0]) - boxes[i, 2]
-            dy = abs(y - boxes[i, 1]) - boxes[i, 3]
-            d = min(d, math.hypot(max(dx, 0.0), max(dy, 0.0)) + min(max(dx, dy), 0.0))
-    for i in range(cyls.shape[0]):
-        if cyls[i, 2] > 0:
-            d = min(d, math.hypot(x - cyls[i, 0], y - cyls[i, 1]) - cyls[i, 2])
-    return d
-
-
 def clearance(room, x, y):
     """Khoảng cách từ điểm tới vật cản hoặc tường gần nhất; âm nếu nằm trong vật cản."""
-    return _clearance(room.bounds, room.boxes, room.cyls, float(x), float(y))
+    return clearance_at(room.bounds, room.boxes, room.cyls, float(x), float(y))
 
 
 # ==================== Phòng ngẫu nhiên và bộ đề ====================

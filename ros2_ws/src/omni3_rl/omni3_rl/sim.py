@@ -1,9 +1,12 @@
 """Mô phỏng 2D nhẹ, khớp với Gazebo (test_parity.launch.py), chạy song song bằng numba."""
 import math
+import types
+from typing import NamedTuple
 
 import numpy as np
 
-from omni3_rl._numba import njit
+from omni3_rl import policy
+from omni3_rl._numba import njit, prange
 
 DT = 0.01                         # bước vật lý, bằng nhịp bộ điều khiển trong Gazebo
 GRAVITY = 9.81
@@ -69,7 +72,21 @@ def drive(robot, vx, vy, wz, seconds, settle=0.7):
     return tuple(state[:3])
 
 
-# ==================== Lidar ====================
+# ==================== Hình học và lidar ====================
+
+@njit
+def clearance_at(bounds, boxes, cyls, x, y):
+    d = min(x - bounds[0], bounds[1] - x, y - bounds[2], bounds[3] - y)
+    for i in range(boxes.shape[0]):
+        if boxes[i, 2] > 0:
+            dx = abs(x - boxes[i, 0]) - boxes[i, 2]
+            dy = abs(y - boxes[i, 1]) - boxes[i, 3]
+            d = min(d, math.hypot(max(dx, 0.0), max(dy, 0.0)) + min(max(dx, dy), 0.0))
+    for i in range(cyls.shape[0]):
+        if cyls[i, 2] > 0:
+            d = min(d, math.hypot(x - cyls[i, 0], y - cyls[i, 1]) - cyls[i, 2])
+    return d
+
 
 @njit
 def _ray(bounds, boxes, cyls, ox, oy, dx, dy):
@@ -116,3 +133,145 @@ def scan(room, x, y, yaw, robot, n=500):
     _scan(room.bounds, room.boxes, room.cyls, float(x), float(y), float(yaw), robot.lidar_x,
           robot.range_min, robot.range_max, out)
     return out
+
+
+# ==================== Chạy cả đàn ====================
+
+ARRIVE_DISTANCE = 0.10
+ARRIVE_SPEED = 0.15
+CLOSE = 0.04                      # mép xe cách vật cản dưới mức này là "sát"
+TRAIN_RAYS = 100                  # 5 tia mỗi hướng, thay cho 500 tia của lidar thật
+STEPS_PER_DECISION = round(policy.PERIOD / DT)
+
+RUNNING, ARRIVED, CRASHED = 0, 1, 2
+
+
+class Result(NamedTuple):
+    """Mỗi mảng có dạng [cá thể, đề]."""
+    fitness: np.ndarray
+    success: np.ndarray
+    collision: np.ndarray
+    time: np.ndarray
+
+
+# Biên dịch đúng hàm của policy.py; decide gọi observe nên phải trỏ sang bản đã biên dịch.
+decide = njit(types.FunctionType(
+    policy.decide.__code__, {**vars(policy), 'observe': njit(policy.observe)}, 'decide'))
+
+
+@njit
+def _episode(weights, bounds, boxes, cyls, start, goal, dyn, noise, body, sensor, poses):
+    """Một robot chạy một đề. Ghi vị trí mỗi 0,1 s vào poses nếu poses không rỗng.
+
+    Trả về (trạng thái, giờ kết thúc, d_cuối/d_đầu, tỉ lệ sát vật cản, độ giật).
+    """
+    lidar_x, hull_radius, range_min, range_max = sensor[0], sensor[1], sensor[2], sensor[3]
+    decisions, rays = noise.shape
+    state = np.zeros(6)
+    state[:3] = start
+    ranges = np.empty(rays)
+    delay = int(dyn[5])
+    old_vx = old_vy = jerk = 0.0
+    close = steps = 0
+    status = RUNNING
+    first_distance = math.hypot(goal[0] - start[0], goal[1] - start[1])
+    k = 0
+    while True:
+        if k < poses.shape[0]:
+            poses[k] = state[:3]
+        dx, dy = goal[0] - state[0], goal[1] - state[1]
+        distance = math.hypot(dx, dy)
+        if status == RUNNING and distance < ARRIVE_DISTANCE \
+                and math.hypot(state[3], state[4]) < ARRIVE_SPEED:
+            status = ARRIVED
+        if status != RUNNING or k == decisions:
+            break
+
+        _scan(bounds, boxes, cyls, state[0], state[1], state[2], lidar_x, range_min, range_max,
+              ranges)
+        for i in range(rays):
+            ranges[i] += noise[k, i]
+        c, s = math.cos(state[2]), math.sin(state[2])
+        vx, vy = decide(weights, ranges, -math.pi, 2 * math.pi / rays, lidar_x, hull_radius,
+                        range_min, c * dx + s * dy, -s * dx + c * dy, state[3], state[4])
+        jerk += math.hypot(vx - old_vx, vy - old_vy)
+        for i in range(STEPS_PER_DECISION):
+            late = i < delay      # lệnh mới chưa tới bánh
+            _step(state, old_vx if late else vx, old_vy if late else vy, 0.0, dyn, body)
+            gap = clearance_at(bounds, boxes, cyls, state[0], state[1]) - hull_radius
+            steps += 1
+            close += gap < CLOSE
+            if gap < 0:
+                status = CRASHED
+                break
+        old_vx, old_vy = vx, vy
+        k += 1
+
+    for i in range(k + 1, poses.shape[0]):
+        poses[i] = state[:3]
+    distance = math.hypot(goal[0] - state[0], goal[1] - state[1])
+    return (status, steps * DT, distance / first_distance, close / max(steps, 1), jerk / max(k, 1))
+
+
+@njit
+def _score(status, time, remaining, close, jerk, seconds, reachable):
+    if not reachable:
+        return -1.0 if status == CRASHED else 0.0
+    if status == ARRIVED:
+        return 2 + (1 - time / seconds) - 0.3 * close - 0.2 * jerk
+    if status == CRASHED:
+        return -1 + 0.5 * (1 - min(remaining, 1.0))
+    return 1 - min(remaining, 1.5) - 0.3 * close
+
+
+@njit(parallel=True)
+def _evaluate(pop, rooms, boxes, cyls, start, goal, dyn, reachable, noise, body, sensor, seconds,
+              fitness, status, time):
+    people, tasks = fitness.shape
+    # Đi theo đề trước, cá thể sau, để việc nặng nhẹ chia đều cho các luồng.
+    for job in prange(people * tasks):
+        p, s = job % people, job // people
+        end, t, remaining, close, jerk = _episode(
+            pop[p], rooms[s], boxes[s], cyls[s], start[s], goal[s], dyn[s], noise[s], body, sensor,
+            np.empty((0, 3)))
+        status[p, s] = end
+        time[p, s] = t
+        fitness[p, s] = _score(end, t, remaining, close, jerk, seconds, reachable[s])
+
+
+@njit(parallel=True)
+def _trace(pop, bounds, boxes, cyls, start, goal, dyn, noise, body, sensor, poses, status):
+    for p in prange(pop.shape[0]):
+        status[p] = _episode(pop[p], bounds, boxes, cyls, start, goal, dyn, noise, body, sensor,
+                             poses[p])[0]
+
+
+def _lidar_noise(robot, seed, index, decisions):
+    """Nhiễu chỉ phụ thuộc seed và số thứ tự đề: mọi cá thể gặp cùng một nhiễu."""
+    rng = np.random.default_rng([seed, index])
+    return robot.range_noise * rng.standard_normal((decisions, TRAIN_RAYS), dtype=np.float32)
+
+
+def _sensor(robot):
+    return np.array([robot.lidar_x, robot.hull_radius, robot.range_min, robot.range_max])
+
+
+def evaluate(pop, scenarios, robot, seconds=20.0, seed=0):
+    """Cho mọi cá thể chạy mọi đề. Robot đi xuyên qua nhau nên điểm không phụ thuộc cả đàn."""
+    decisions = round(seconds / policy.PERIOD)
+    shape = (len(pop), len(scenarios.goal))
+    fitness, time, status = np.empty(shape), np.empty(shape), np.empty(shape, np.int64)
+    noise = np.stack([_lidar_noise(robot, seed, i, decisions) for i in range(shape[1])])
+    _evaluate(np.ascontiguousarray(pop, float), *scenarios, noise, body_constants(robot),
+              _sensor(robot), seconds, fitness, status, time)
+    return Result(fitness, status == ARRIVED, status == CRASHED, time)
+
+
+def trace(pop, scenarios, index, robot, seconds=20.0, seed=0):
+    """Vị trí từng 0,1 s của mọi cá thể trên một đề: (poses [cá thể, T + 1, 3], trạng thái)."""
+    decisions = round(seconds / policy.PERIOD)
+    poses, status = np.empty((len(pop), decisions + 1, 3)), np.empty(len(pop), np.int64)
+    task = [column[index] for column in scenarios[:-1]]
+    _trace(np.ascontiguousarray(pop, float), *task, _lidar_noise(robot, seed, index, decisions),
+           body_constants(robot), _sensor(robot), poses, status)
+    return poses, status

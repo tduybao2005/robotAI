@@ -6,15 +6,9 @@ import numpy as np
 import pytest
 from ament_index_python.packages import get_package_share_directory
 
-from omni3_rl.robot_model import load_robot
 from omni3_rl.world import clearance, load_sdf_room, random_room, sample
 
 ROOM_SDF = Path(get_package_share_directory('omni3_sim'), 'worlds', 'room.sdf')
-
-
-@pytest.fixture(scope='module')
-def robot():
-    return load_robot()
 
 
 def used(rows, size_column):
