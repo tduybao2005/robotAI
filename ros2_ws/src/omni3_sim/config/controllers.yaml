@@ -1,0 +1,23 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    omni_wheel_drive_controller:
+      type: omni_wheel_drive_controller/OmniWheelDriveController
+
+omni_wheel_drive_controller:
+  ros__parameters:
+    # Ba số này phải khớp omni3_description/config/robot_params.yaml; test_config.py kiểm tra.
+    robot_radius: 0.10819        # tâm mica -> giữa bánh
+    wheel_radius: 0.029
+    wheel_offset: 1.0471975512   # 60°, góc của bánh đầu tiên
+    wheel_names: [wheel_left_joint, wheel_rear_joint, wheel_right_joint]  # ngược chiều kim đồng hồ
+
+    base_frame_id: base_footprint
+    odom_frame_id: odom
+    tf_frame_prefix_enable: false
+    enable_odom_tf: true
+    open_loop: false
+    position_feedback: true
+    cmd_vel_timeout: 0.7         # dài hơn độ trễ lặp phím 0.5 s để giữ phím không bị khựng

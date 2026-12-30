@@ -1,0 +1,59 @@
+import math
+import subprocess
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import xacro
+import yaml
+from ament_index_python.packages import get_package_share_directory
+
+PKG = Path(__file__).resolve().parents[1]
+GZ = 'http://gazebosim.org/schema'
+
+rad = math.radians
+
+
+def test_controller_geometry_matches_params():
+    c = yaml.safe_load((PKG / 'config' / 'controllers.yaml').read_text())
+    c = c['omni_wheel_drive_controller']['ros__parameters']
+    p = yaml.safe_load(
+        Path(get_package_share_directory('omni3_description'), 'config', 'robot_params.yaml')
+        .read_text())
+    center = (math.sqrt(p['plate']['radius']**2 - (p['notch']['width'] / 2)**2)
+              - p['notch']['depth'] + p['wheel']['gap'] + p['wheel']['width'] / 2)
+    assert center == pytest.approx(0.10819, abs=1e-5)
+    assert c['robot_radius'] == pytest.approx(center, abs=1e-4)
+    assert c['wheel_radius'] == pytest.approx(p['wheel']['radius'], abs=1e-6)
+    assert c['wheel_offset'] == pytest.approx(math.pi / 3, abs=1e-6)
+    assert c['wheel_names'] == ['wheel_left_joint', 'wheel_rear_joint', 'wheel_right_joint']
+
+
+@pytest.fixture(scope='module')
+def sdf(tmp_path_factory):
+    urdf = tmp_path_factory.mktemp('sdf') / 'omni3.urdf'
+    urdf.write_text(xacro.process_file(str(PKG / 'urdf' / 'omni3_sim.urdf.xacro')).toxml())
+    out = subprocess.run(['gz', 'sdf', '-p', str(urdf)],
+                         capture_output=True, text=True, check=True).stdout
+    # `gz sdf -p` giữ thuộc tính gz:... nhưng không phải lúc nào cũng khai báo namespace.
+    if 'xmlns:gz' not in out:
+        out = out.replace('<sdf ', f'<sdf xmlns:gz="{GZ}" ', 1)
+    return ET.fromstring(out)
+
+
+def wheel_ode_friction(sdf, name):
+    ode = sdf.find(f".//link[@name='wheel_{name}_link']/collision/surface/friction/ode")
+    fdir1 = ode.find('fdir1')
+    return SimpleNamespace(
+        mu=float(ode.findtext('mu')), mu2=float(ode.findtext('mu2')),
+        fdir1=SimpleNamespace(attrib=fdir1.attrib, vector=[float(x) for x in fdir1.text.split()]))
+
+
+@pytest.mark.parametrize('name,deg', [('left', 60), ('rear', 180), ('right', 300)])
+def test_wheel_friction_survives_sdf_conversion(sdf, name, deg):
+    ode = wheel_ode_friction(sdf, name)
+    assert ode.fdir1.attrib[f'{{{GZ}}}expressed_in'] == 'base_footprint'
+    assert ode.fdir1.vector == pytest.approx(
+        [math.sin(rad(deg)), -math.cos(rad(deg)), 0], abs=1e-4)
+    assert (ode.mu, ode.mu2) == (0.8, 0.0)
