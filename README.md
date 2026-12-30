@@ -144,6 +144,10 @@ Tới đích đều theo mọi hướng: hướng kém nhất chỉ thấp hơn 
 tổng cộng không quá 62°. Trong Gazebo, xe đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 50/50, không va chạm,
 dừng cách B tối đa 9 cm.
 
+Mạng này được train ở commit `2783f27`, trước khi mô phỏng nhẹ được sửa sai số tọa độ cho giống Gazebo
+(`9c29591`); bảng trên thì chấm bằng mô phỏng đã sửa. Train lại bằng code hiện tại sẽ ra mạng khác, chưa chắc
+đạt: hai lần train sau khi sửa đều ra mạng va chạm hơn 6% khi B không tới được, tính cả cách nhân lệnh nhỏ.
+
 ## Topic
 
 | Topic | Kiểu | Ý nghĩa |
