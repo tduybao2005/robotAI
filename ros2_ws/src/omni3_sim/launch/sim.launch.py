@@ -28,6 +28,10 @@ def generate_launch_description():
         'GZ_SIM_RESOURCE_PATH',
         os.pathsep.join(filter(None, [description_share, os.environ.get('GZ_SIM_RESOURCE_PATH')])))
 
+    # Trên máy nhiều card mạng (Wi-Fi, Docker, VPN), khoảng 1/8 lần khởi động các tiến trình Gazebo
+    # không tìm thấy nhau và /clock, /scan im lặng mãi. Chỉ dùng loopback thì không bị.
+    loopback = SetEnvironmentVariable('GZ_IP', os.environ.get('GZ_IP') or '127.0.0.1')
+
     # Gọi thẳng `gz sim` thay vì gz_sim.launch.py của ros_gz_sim: bản đó bọc trong shell nên
     # tín hiệu tắt không tới Gazebo, để lại server chạy mồ côi.
     def gz_sim(*flags, condition):
@@ -73,7 +77,7 @@ def generate_launch_description():
                               description='Chạy Gazebo không cửa sổ'),
         DeclareLaunchArgument('rviz', default_value='false', choices=['true', 'false'],
                               description='Mở RViz'),
-        resource_path, *gazebo, state_publisher, bridge, spawn, rviz,
+        resource_path, loopback, *gazebo, state_publisher, bridge, spawn, rviz,
         RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[joint_states])),
         RegisterEventHandler(OnProcessExit(target_action=joint_states, on_exit=[drive])),
     ])

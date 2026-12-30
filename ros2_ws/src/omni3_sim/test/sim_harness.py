@@ -146,10 +146,12 @@ class SimProbe(Node):
             time.sleep(0.002)
 
     def wait_ready(self, timeout=60.0):
-        self.wait_until(
-            lambda: self._truth and self._odom and self._wheel_speeds
-            and self._cmd.get_subscription_count() > 0,
-            '/odom, /joint_states, /ground_truth/odom và controller nghe /cmd_vel', timeout)
+        for what, ready in [
+                ('/ground_truth/odom', lambda: self._truth),
+                ('/joint_states', lambda: self._wheel_speeds),
+                ('/odom', lambda: self._odom),
+                ('controller nghe /cmd_vel', lambda: self._cmd.get_subscription_count() > 0)]:
+            self.wait_until(ready, what, timeout)
 
     def sleep_sim(self, seconds):
         end = self.now() + seconds

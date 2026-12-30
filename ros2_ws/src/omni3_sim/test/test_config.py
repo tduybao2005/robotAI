@@ -1,4 +1,5 @@
 import math
+import os
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -8,6 +9,9 @@ import pytest
 import xacro
 import yaml
 from ament_index_python.packages import get_package_share_directory
+from launch import LaunchContext
+from launch.actions import SetEnvironmentVariable
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 
 PKG = Path(__file__).resolve().parents[1]
 GZ = 'http://gazebosim.org/schema'
@@ -65,3 +69,19 @@ def test_teleop_uses_sim_time_and_stamped():
     teleop = (PKG / 'scripts' / 'teleop').read_text()
     assert 'use_sim_time:=true' in teleop
     assert 'stamped:=true' in teleop
+
+
+@pytest.mark.parametrize('user_value,expected', [(None, '127.0.0.1'), ('10.0.0.5', '10.0.0.5')])
+def test_gazebo_discovery_stays_on_loopback(monkeypatch, user_value, expected):
+    # Máy nhiều card mạng (Wi-Fi, Docker, VPN): khoảng 1/8 lần khởi động, cầu nối không bao giờ
+    # tìm thấy Gazebo nên /clock và /scan im lặng. Chỉ dùng loopback thì không bị.
+    monkeypatch.setenv('GZ_IP', user_value or '')
+    monkeypatch.setenv('GZ_SIM_RESOURCE_PATH', os.environ.get('GZ_SIM_RESOURCE_PATH', ''))
+    if user_value is None:
+        monkeypatch.delenv('GZ_IP')
+    context = LaunchContext()
+    launch_file = PythonLaunchDescriptionSource(str(PKG / 'launch' / 'sim.launch.py'))
+    for action in launch_file.get_launch_description(context).entities:
+        if isinstance(action, SetEnvironmentVariable):
+            action.execute(context)
+    assert context.environment.get('GZ_IP') == expected

@@ -59,12 +59,14 @@ Tốc độ tối đa theo động cơ 280 RPM: tiến 0.98 m/s, ngang 0.85 m/s,
 | `/clock` | `rosgraph_msgs/Clock` | giờ mô phỏng |
 | `/ground_truth/odom` | `nav_msgs/Odometry` | vị trí thật trong Gazebo, để so với `/odom`; xe thật không có |
 
-**Hai lưu ý**
+**Ba lưu ý**
 
 - Node nào gửi `/cmd_vel` cũng phải bật `use_sim_time`. Lệnh đóng dấu giờ thật sẽ không bao giờ hết hạn,
   nên node đó tắt rồi mà robot vẫn chạy. (Để trống dấu giờ thì an toàn.)
 - Nếu máy khác cùng mạng cũng chạy ROS, đặt `export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`
   ở mọi terminal để hai bên không điều khiển nhầm nhau.
+- Launch đặt `GZ_IP=127.0.0.1` để Gazebo và cầu nối luôn tìm thấy nhau trên máy nhiều card mạng.
+  Muốn dùng lệnh `gz topic`, `gz service` ở terminal khác thì `export GZ_IP=127.0.0.1` trước.
 
 ## Các số cần đo lại trên xe
 
