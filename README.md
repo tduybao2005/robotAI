@@ -104,6 +104,9 @@ Trong Gazebo, cổng `wheel_gateway.py` đứng vào chỗ của Raspberry Pi: b
 |---|---|
 | u1, u2, u3 | tốc độ 3 bánh, gửi nguyên lên `/omni3/cmd_vel` |
 
+Khi cả ba lệnh đều dưới 15% thì chúng được nhân lên cùng tỉ lệ cho số lớn nhất bằng 15%. Động cơ không quay
+với lệnh quá nhỏ, nên nếu để nguyên thì xe có lúc đứng kẹt giữa đường.
+
 Mạng không biết x, y, góc xe hay bản đồ. Tọa độ chỉ dùng để tính B cách bao xa và nằm về phía nào.
 
 ## Train lại
@@ -131,18 +134,15 @@ Kết quả của mạng đang dùng:
 
 | Bài thi, trên đề chưa gặp | Tới đích | Va chạm |
 |---|---|---|
-| Phòng Gazebo | 99,5% (cần 98%) | 0,2% (tối đa 1%) |
-| Phòng Gazebo, đường thẳng bị chắn | 99,3% (cần 95%) | 0,3% (tối đa 3%) |
-| Phòng ngẫu nhiên | 98,6% (cần 95%) | 0,7% (tối đa 3%) |
+| Phòng Gazebo | 99,8% (cần 98%) | 0,2% (tối đa 1%) |
+| Phòng Gazebo, đường thẳng bị chắn | 99,7% (cần 95%) | 0,3% (tối đa 3%) |
+| Phòng ngẫu nhiên | 98,8% (cần 95%) | 0,7% (tối đa 3%) |
 | Phòng ngẫu nhiên, đường thẳng bị chắn | 98,3% (cần 95%) | 1,0% (tối đa 3%) |
-| B không tới được, 200 đề | – | 5,0% (tối đa 5%); đo lại trên 6000 đề là 3,5% |
+| B không tới được | – | 0,5% (tối đa 5%) |
 
 Tới đích đều theo mọi hướng: hướng kém nhất chỉ thấp hơn trung bình 0,5 điểm. 95% số chuyến xe tự xoay
-tổng cộng không quá 58°. Trong Gazebo, xe đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 49/50, không va chạm,
+tổng cộng không quá 62°. Trong Gazebo, xe đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 50/50, không va chạm,
 dừng cách B tối đa 9 cm.
-
-Lượt còn lại xe bị kẹt: động cơ không quay khi lệnh dưới 10%, mà mạng đôi lúc ra lệnh nhỏ hơn mức đó khi B ở
-ngay sau vật cản. Xe đứng yên 10 giây rồi bỏ cuộc. Khi đó chọn một B khác ở chỗ trống cho xe đi ra rồi gửi lại.
 
 ## Topic
 
@@ -175,10 +175,10 @@ ngay sau vật cản. Xe đứng yên 10 giây rồi bỏ cuộc. Khi đó chọ
 
   | Vòng quét trễ | Va chạm, phòng Gazebo | Va chạm, phòng ngẫu nhiên |
   |---|---|---|
-  | 0 s | 0,4% | 0,5% |
-  | 0,05 s | 0,7% | 1,6% |
-  | 0,1 s | 1,7% | 3,1% |
-  | 0,2 s | 7,9% | 10,8% |
+  | 0 s | 0,2% | 0,3% |
+  | 0,05 s | 0,6% | 0,7% |
+  | 0,1 s | 1,6% | 1,7% |
+  | 0,2 s | 7,6% | 8,4% |
 
   Trước khi chạy xe thật phải thêm độ trễ này vào mô phỏng nhẹ và train lại.
 
@@ -222,7 +222,3 @@ colcon test-result --verbose
 
 Test tự chạy Gazebo không cửa sổ trong mạng ROS riêng, nên không đụng tới mô phỏng đang mở. Bài dài 50
 lượt: `OMNI3_LEGS=50 launch_test ros2_ws/src/omni3_rl/test/test_go_to_goal.launch.py`.
-
-`test_go_to_goal` đòi tới nơi đủ 8/8 lượt, mà mạng đôi khi bị kẹt như đã nói ở mục Train lại. Ước tính cứ 10
-lần chạy thì khoảng 1 lần báo hỏng vì lý do này, hay gặp nhất ở lượt 5, B (−0.50, 0.19): kết quả `gave_up`,
-không va chạm. Chạy lại bài đó một lần; hỏng nữa hoặc có va chạm thì phải tìm lỗi.

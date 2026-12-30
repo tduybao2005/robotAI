@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from omni3_rl import policy, sim
+from omni3_rl.world import DEAD_ZONE
 
 HULL, LIDAR_X, RANGE_MIN = 0.1256, 0.0862, 0.05
 SECTORS = slice(0, policy.N_SECTORS)
@@ -149,6 +150,20 @@ def test_outputs_stay_in_range():
     assert u.shape == (1000, 3)
     assert np.abs(u).max() <= 1
     assert (u.max(axis=0) > 0.99).all() and (u.min(axis=0) < -0.99).all()
+
+
+@pytest.mark.parametrize('raw,sent', [
+    ((0.05, -0.03, 0.01), (0.15, -0.09, 0.03)),         # cả ba đều nhỏ: phóng lên, giữ tỉ lệ
+    ((0.0, 0.0, -0.002), (0.0, 0.0, -0.15)),
+    ((0.05, -0.4, 0.01), (0.05, -0.4, 0.01)),           # có bánh đang quay: để nguyên
+    ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))])
+def test_car_never_stands_still_on_small_commands(raw, sent):
+    # Cả ba lệnh dưới xung nhỏ nhất thì xe đứng yên, đầu vào không đổi nữa và xe kẹt mãi.
+    weights = np.zeros(policy.N_PARAMS)
+    weights[-3 * (policy.N_HIDDEN + 1):].reshape(3, -1)[:, -1] = np.arctanh(raw)     # 3 bias
+    case = random_case(np.random.default_rng(5))
+    assert policy.decide(weights, *case) == pytest.approx(sent, abs=1e-9)
+    assert max(sent) == 0 or max(map(abs, sent)) >= DEAD_ZONE[1]
 
 
 @pytest.mark.parametrize('distance,speed,expected', [

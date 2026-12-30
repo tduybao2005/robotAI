@@ -9,6 +9,7 @@ import numpy as np
 from ament_index_python.packages import get_package_share_directory
 
 from omni3_rl._numba import njit
+from omni3_rl.policy import MIN_COMMAND
 from omni3_rl.sim import DT, GAIN_RANGE, POSE_DELAY, clearance_at, nominal_dynamics
 
 MAX_BOXES, MAX_CYLS = 8, 6
@@ -24,7 +25,7 @@ FRICTION = (0.5, 0.9)
 WHEEL_SPEED = (22.5, 29.3)        # 215–280 RPM
 UNEVEN = 0.05                     # mỗi bánh nhanh chậm hơn mức chung tối đa chừng này
 MAX_DELAY = 10                    # bước 10 ms, từ lúc ra lệnh tới lúc bánh nhận
-DEAD_ZONE = (0.0, 0.15)           # xung nhỏ hơn mức này thì bánh không quay
+DEAD_ZONE = (0.0, MIN_COMMAND)    # xung nhỏ hơn mức này thì bánh không quay
 
 
 class Room(NamedTuple):

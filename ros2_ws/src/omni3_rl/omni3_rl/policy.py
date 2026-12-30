@@ -20,6 +20,7 @@ N_OUTPUTS = 3
 N_PARAMS = N_HIDDEN * (N_INPUTS + 1) + N_OUTPUTS * (N_HIDDEN + 1)
 HORIZON = 1.0                     # m, xa hơn thì coi như trống
 PERIOD = 0.1                      # s, nhịp của lidar
+MIN_COMMAND = 0.15                # chắc chắn làm bánh quay: xung nhỏ nhất ở mức xấu nhất lúc train
 
 ARRIVE_DISTANCE = 0.10            # m
 ARRIVE_SPEED = 0.15               # m/s
@@ -57,7 +58,7 @@ def observe(ranges, angle_min, angle_step, lidar_x, hull_radius, range_min, goal
 
 def decide(weights, ranges, angle_min, angle_step, lidar_x, hull_radius, range_min, goal_x, goal_y,
            last):
-    """Lệnh 3 bánh (u1, u2, u3), mỗi số từ -1 tới 1."""
+    """Lệnh 3 bánh (u1, u2, u3), mỗi số từ -1 tới 1. Luôn có bánh nhận từ MIN_COMMAND trở lên."""
     seen = np.empty(N_INPUTS)
     observe(ranges, angle_min, angle_step, lidar_x, hull_radius, range_min, goal_x, goal_y, last,
             seen)
@@ -76,6 +77,11 @@ def decide(weights, ranges, angle_min, angle_step, lidar_x, hull_radius, range_m
         for h in range(N_HIDDEN):
             total += weights[row + h] * hidden[h]
         u[o] = math.tanh(total)
+    # Cả ba đều nhỏ thì không bánh nào quay: xe đứng yên, đầu vào không đổi, mạng ra mãi lệnh đó.
+    top = max(abs(u[0]), abs(u[1]), abs(u[2]))
+    if 0 < top < MIN_COMMAND:
+        for o in range(N_OUTPUTS):
+            u[o] *= MIN_COMMAND / top
     return u[0], u[1], u[2]
 
 
@@ -103,6 +109,8 @@ Lệnh 3 bánh vừa gửi            3  -1 tới 1
 ĐẦU RA                  Số lượng  Ý nghĩa
 u1, u2, u3                     {N_OUTPUTS}  tốc độ 3 bánh, -1 tới 1; 1 = 100%. Gửi nguyên lên /omni3/cmd_vel.
                                   Dương = bánh quay ngược chiều kim đồng hồ khi nhìn từ ngoài vào.
+                                  Cả ba đều dưới {MIN_COMMAND:.0%} thì nhân lên cùng tỉ lệ cho số lớn nhất bằng
+                                  {MIN_COMMAND:.0%}, vì lệnh nhỏ quá thì động cơ không quay và xe kẹt.
 
 Mạng không biết x, y, góc xe hay bản đồ, và không dùng công thức động học nào."""
 
