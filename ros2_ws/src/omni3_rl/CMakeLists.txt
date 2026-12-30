@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.22)
+project(omni3_rl NONE)
+
+find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
+
+ament_python_install_package(${PROJECT_NAME})
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  find_package(launch_testing_ament_cmake REQUIRED)
+  ament_add_pytest_test(test_world test/test_world.py)
+  ament_add_pytest_test(test_sim test/test_sim.py)
+  add_launch_test(test/test_parity.launch.py TIMEOUT 240)
+endif()
+
+ament_package()
