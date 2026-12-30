@@ -77,10 +77,14 @@ def test_blocked_goals_are_inside_obstacles_or_walls(robot):
     for room, b, reachable in zip(rooms_of(s), s.goal, s.reachable):
         assert (clearance(room, b[0], b[1]) >= 0.20) == reachable
         assert reachable or clearance(room, b[0], b[1]) <= 0
-    # Phòng có vật cản thì B phải có lúc nằm trong vật cản, không chỉ ngoài tường.
-    inside = (s.goal[:, 0] > s.rooms[:, 0]) & (s.goal[:, 0] < s.rooms[:, 1]) \
-        & (s.goal[:, 1] > s.rooms[:, 2]) & (s.goal[:, 1] < s.rooms[:, 3])
-    assert np.sum(inside & ~s.reachable) > 40
+
+
+def test_blocked_goals_cover_obstacles_and_walls_equally(robot):
+    # Ít đề ngoài tường quá thì mạng không học được: từng đâm tường 88% số lần như vậy.
+    s = sample(np.random.default_rng(2), 400, robot, room=load_sdf_room(ROOM_SDF), blocked_goals=1.0)
+    x, y = s.goal.T
+    outside = (x < -2) | (x > 3) | (y < -1.5) | (y > 2.5)
+    assert 0.42 < outside.mean() < 0.58
 
 
 def test_dynamics_are_randomized_only_on_request(robot):

@@ -138,15 +138,17 @@ def _free_point(rng, room, min_clearance, away_from=None, min_distance=0.0):
 
 
 def _blocked_point(rng, room, away_from, min_distance):
-    """Điểm trong vật cản, hoặc sau tường tối đa 0,3 m."""
+    """Nửa số lần là điểm trong vật cản, nửa còn lại là sau tường tối đa 0,3 m."""
     things = [(x - hx, x + hx, y - hy, y + hy) for x, y, hx, hy in room.boxes if hx > 0]
     things += [(x - r, x + r, y - r, y + r) for x, y, r in room.cyls if r > 0]
     x0, x1, y0, y1 = room.bounds
     outside = (x0 - 0.3, x1 + 0.3, y0 - 0.3, y1 + 0.3)
+    inside = things and rng.random() < 0.5
     for _ in range(1000):
-        area = things[rng.integers(len(things))] if things and rng.random() < 0.7 else outside
-        p = _point_in(rng, area)
-        if clearance(room, *p) <= 0 and math.dist(p, away_from) >= min_distance:
+        p = _point_in(rng, things[rng.integers(len(things))] if inside else outside)
+        behind_wall = not (x0 < p[0] < x1 and y0 < p[1] < y1)
+        if behind_wall != bool(inside) and clearance(room, *p) <= 0 \
+                and math.dist(p, away_from) >= min_distance:
             return p
 
 
@@ -157,14 +159,14 @@ def _random_dynamics(rng, robot):
 
 
 def sample(rng, n, robot, room=None, min_clearance=0.20, min_distance=0.5, randomize=True,
-           blocked_goals=0.0):
-    """n đề A -> B. room=None: 30% phòng Gazebo, 70% phòng ngẫu nhiên.
+           blocked_goals=0.0, gazebo_share=GAZEBO_SHARE):
+    """n đề A -> B. room=None: `gazebo_share` là phòng Gazebo, còn lại là phòng ngẫu nhiên.
 
     blocked_goals là tỉ lệ đề có B trong vật cản hoặc ngoài tường (reachable = False).
     """
     rows = []
     while len(rows) < n:
-        r = room or (gazebo_room() if rng.random() < GAZEBO_SHARE else random_room(rng))
+        r = room or (gazebo_room() if rng.random() < gazebo_share else random_room(rng))
         blocked = rng.random() < blocked_goals
         a = _free_point(rng, r, min_clearance)
         b = a and (_blocked_point(rng, r, a, min_distance) if blocked
