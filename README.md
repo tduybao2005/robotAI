@@ -1,10 +1,12 @@
-# omni3 – mô phỏng robot 3 bánh omni
+# omni3 – robot 3 bánh omni tự đi từ A tới B
 
 Bản sao trong Gazebo của robot thật: mica tròn 24 cm, 3 bánh omni 58 mm, RPLIDAR C1, Raspberry Pi 4,
-3 động cơ GA25-370 và 3 mạch cầu H CCS-SHB12. Dùng để thử phần mềm trước khi chạy xe.
+3 động cơ GA25-370 và 3 mạch cầu H CCS-SHB12. Một mạng nơ ron nhỏ nhìn lidar rồi ra **thẳng tốc độ 3
+bánh**, không dùng công thức động học. Mạng được train bằng thuật toán di truyền.
 
 - `ros2_ws/src/omni3_description`: hình học và URDF, không cần Gazebo nên dùng lại được trên Pi 4.
-- `ros2_ws/src/omni3_sim`: ma sát bánh, bộ điều khiển, lidar, phòng thử, launch và test.
+- `ros2_ws/src/omni3_sim`: Gazebo, phòng thử, cổng nhận lệnh 3 bánh, lái bằng bàn phím.
+- `ros2_ws/src/omni3_rl`: mạng, mô phỏng nhẹ để train, tọa độ từ lidar, node đi tới B.
 
 Yêu cầu: Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic.
 
@@ -12,61 +14,145 @@ Yêu cầu: Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic.
 
 ```bash
 cd ros2_ws
-rosdep install --from-paths src --ignore-src -y   # chỉ cần lần đầu
+mkdir -p src/external && vcs import src/external < external.repos   # chỉ cần lần đầu
+rosdep install --from-paths src --ignore-src -y                     # chỉ cần lần đầu
 colcon build
 source install/setup.bash
 ```
 
-## Chạy
+## Tự đi tới B
 
 ```bash
-ros2 launch omni3_sim sim.launch.py                  # cửa sổ Gazebo
-ros2 launch omni3_sim sim.launch.py rviz:=true       # thêm RViz
-ros2 launch omni3_sim sim.launch.py headless:=true   # không cửa sổ
+ros2 launch omni3_rl go_to_goal.launch.py                           # Gazebo + RViz
+ros2 launch omni3_rl go_to_goal.launch.py headless:=true            # chỉ RViz
 ```
 
-Robot khá nhỏ so với phòng. Trong Gazebo, bấm chuột phải vào `omni3` ở **Entity Tree** rồi chọn
-**Move To** hoặc **Follow** để nhìn gần.
+Trong RViz bấm **2D Goal Pose** rồi bấm vào chỗ muốn xe tới. Xe không có mũi nên hướng của mũi tên
+không có tác dụng. Bấm chỗ khác khi xe đang chạy thì xe đổi theo ngay. Dùng mạng khác thì thêm
+`model:=<file .npz>`.
+
+- **Tới nơi** khi cách B dưới 10 cm và đã chậm lại.
+- **Bỏ cuộc** khi 10 giây không tới gần thêm được, ví dụ B nằm trong vật cản.
+- **Mất `/scan` hoặc mất tọa độ quá 0,5 giây** thì xe dừng và báo trên terminal, có lại thì đi tiếp.
+- Khi xe đứng yên, node không gửi lệnh nào nên vẫn lái được bằng bàn phím.
 
 ## Lái bằng bàn phím
 
-Mở terminal khác, `source install/setup.bash`, rồi:
-
 ```bash
-ros2 run omni3_sim teleop
+ros2 launch omni3_sim sim.launch.py                  # cửa sổ Gazebo
+ros2 launch omni3_sim sim.launch.py headless:=true   # không cửa sổ
+ros2 launch omni3_sim sim.launch.py rviz:=true       # thêm RViz
 ```
+
+Mở terminal khác, `source install/setup.bash`, rồi `ros2 run omni3_sim teleop`:
 
 | Phím | Robot |
 |---|---|
-| `i` / `,` | tiến (về phía lidar) / lùi |
-| `j` / `l` | xoay trái / xoay phải |
-| **Shift** + `J` / `L` | đi ngang trái / phải, không xoay |
-| **Shift** + `U` `O` `M` `>` | đi chéo |
-| `q` / `z` | tăng / giảm tốc độ 10% |
+| `i` / `,` | đi về phía lidar / ngược lại |
+| **Shift** + `J` / `L` | đi ngang trái / phải |
+| `j` / `l` | xoay trái / phải |
+| `q` / `z` | nhanh hơn / chậm hơn 10% |
 
-Giữ phím để đi. Thả phím hoặc tắt teleop thì robot dừng trong khoảng 1 giây.
-Tốc độ tối đa theo động cơ 280 RPM: tiến 0.98 m/s, ngang 0.85 m/s, xoay 7.86 rad/s.
+Giữ phím để đi, thả phím thì xe dừng trong khoảng 1 giây. Robot khá nhỏ so với phòng: trong Gazebo, bấm
+chuột phải vào `omni3` ở **Entity Tree** rồi chọn **Move To** hoặc **Follow** để nhìn gần.
+
+## Ba bánh và lệnh
+
+Bánh đánh số theo chiều kim đồng hồ nhìn từ trên, lidar ở phía giữa bánh 1 và bánh 2.
+
+| Bánh | Trong URDF | Vị trí nhìn từ trên, lidar ở phía trên |
+|---|---|---|
+| 1 | `wheel_left` | trên bên trái, 60° so với lidar |
+| 2 | `wheel_right` | trên bên phải, 60° so với lidar |
+| 3 | `wheel_rear` | phía dưới, đối diện lidar |
+
+Lệnh là `[u1, u2, u3]`, mỗi số từ −1 tới 1; 1 là 280 RPM. Dương = bánh quay ngược chiều kim đồng hồ khi
+nhìn từ ngoài vào tâm xe. Cả ba cùng dương thì xe xoay theo chiều kim đồng hồ. Ví dụ đi về phía lidar:
+
+```bash
+ros2 topic pub -r 10 /omni3/cmd_vel std_msgs/msg/Float64MultiArray "{data: [0.5, -0.5, 0.0]}"
+```
+
+Trong Gazebo, cổng `wheel_gateway.py` đứng vào chỗ của Raspberry Pi: bỏ lệnh sai (thiếu số, NaN, ngoài
+±1), coi xung dưới 0,1 là 0, và dừng xe khi quá 0,5 giây không có lệnh mới.
+
+## Mạng nơ ron
+
+25 đầu vào → 24 nơ ron ẩn (tanh) → 3 đầu ra (tanh), 699 trọng số, tính 10 lần mỗi giây.
+
+| Đầu vào | Số lượng | Ý nghĩa |
+|---|---|---|
+| Vật cản quanh xe | 18 | 18 hướng, mỗi hướng 20°. Hướng 0 ở giữa bánh 1, đếm theo chiều kim đồng hồ. 0 = trống từ 1 m, 1 = sát mép xe; càng gần càng tăng nhanh (20 cm là 0,51, 5 cm là 0,86) |
+| Khoảng cách tới B | 1 | mét, xa hơn 1 m thì tính là 1 |
+| B nằm về phía bánh nào | 3 | mỗi bánh một số: 1 = B đúng phía bánh đó, −1 = phía ngược lại |
+| Lệnh 3 bánh vừa gửi | 3 | −1 tới 1 |
+
+| Đầu ra | Ý nghĩa |
+|---|---|
+| u1, u2, u3 | tốc độ 3 bánh, gửi nguyên lên `/omni3/cmd_vel` |
+
+Mạng không biết x, y, góc xe hay bản đồ. Tọa độ chỉ dùng để tính B cách bao xa và nằm về phía nào.
+
+## Train lại
+
+```bash
+ros2 run omni3_rl train.py --describe            # xem đầu vào, đầu ra, không train
+ros2 run omni3_rl train.py --watch               # train và xem cả đàn chạy, khoảng 35 phút
+ros2 run omni3_rl watch.py runs/<tên>            # xem lại một lần train
+ros2 launch omni3_rl go_to_goal.launch.py model:=$PWD/runs/<tên>/champion.npz
+```
+
+256 robot chạy cùng lúc trong một mô phỏng 2D nhẹ, có test so với Gazebo, qua 600 thế hệ. Phòng ngẫu nhiên
+có 4–12 vật cản, đề khó dần. Khối lượng, ma sát, tốc độ từng bánh, độ trễ và sai số tọa độ cũng thay đổi
+theo từng đề, để mạng chịu được khác biệt với xe thật. Train xong, 12 mạng đứng đầu các lần thi trong lúc
+train vào vòng chung kết 6000 đề, lấy mạng cách ngưỡng đạt xa nhất. Mạng đó được chấm lần cuối trên những
+đề chưa gặp và in bảng. Muốn dùng mạng mới làm mặc định thì chép vào
+`ros2_ws/src/omni3_rl/models/champion.npz` rồi build lại.
+
+Xe có 3 bánh giống nhau nên xoay 120° hay soi gương thì vẫn là chiếc xe đó. Lúc train, các trọng số dùng
+chung số theo đúng đối xứng này (`symmetry.py`): chỉ phải tìm 119 số thay vì 699, học né một phía là biết né
+mọi phía, và xe không tự xoay vòng khi đi. Mạng xuất ra vẫn đủ 699 trọng số.
+
+Kết quả của mạng đang dùng:
+
+| Bài thi, trên đề chưa gặp | Tới đích | Va chạm |
+|---|---|---|
+| Phòng Gazebo | 99,7% (cần 98%) | 0,3% (tối đa 1%) |
+| Phòng Gazebo, đường thẳng bị chắn | 99,6% (cần 95%) | 0,4% (tối đa 3%) |
+| Phòng ngẫu nhiên | 99,2% (cần 95%) | 0,7% (tối đa 3%) |
+| Phòng ngẫu nhiên, đường thẳng bị chắn | 99,0% (cần 95%) | 0,9% (tối đa 3%) |
+| B không tới được | – | 1,0% (tối đa 5%) |
+
+Tới đích đều theo mọi hướng: hướng kém nhất chỉ thấp hơn trung bình 0,3 điểm. 95% số chuyến xe tự xoay
+tổng cộng không quá 57°. Trong Gazebo, xe đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 50/50, không va chạm,
+dừng cách B tối đa 12 cm.
 
 ## Topic
 
 | Topic | Kiểu | Ý nghĩa |
 |---|---|---|
-| `/cmd_vel` | `geometry_msgs/TwistStamped` | lệnh vận tốc, quá 0.7 s không có lệnh mới thì dừng |
-| `/odom` | `nav_msgs/Odometry` | vị trí tính từ encoder bánh |
+| `/omni3/cmd_vel` | `std_msgs/Float64MultiArray` | lệnh 3 bánh `[u1, u2, u3]` |
 | `/scan` | `sensor_msgs/LaserScan` | RPLIDAR C1: 10 Hz, 500 tia, 0.05–12 m |
-| `/joint_states` | `sensor_msgs/JointState` | góc và tốc độ bánh |
-| `/tf`, `/tf_static` | | `odom` → `base_footprint` → `base_link` → `lidar_link`, `wheel_*_link`, … |
-| `/clock` | `rosgraph_msgs/Clock` | giờ mô phỏng |
-| `/ground_truth/odom` | `nav_msgs/Odometry` | vị trí thật trong Gazebo, để so với `/odom`; xe thật không có |
+| `/omni3/pose_ban_do` | `std_msgs/Float64MultiArray` | tọa độ xe `[x, y, θ]` trong bản đồ, chỉ tính từ lidar |
+| `/goal_pose` | `geometry_msgs/PoseStamped` | điểm B, frame `map` |
+| `/omni3/nav_state` | `std_msgs/String` | `idle`, `moving`, `arrived`, `gave_up`; phát mỗi khi đổi |
+| `/map` | `nav_msgs/OccupancyGrid` | bản đồ slam_toolbox đang vẽ; gốc là chỗ xe đứng lúc bật |
+| `/tf`, `/tf_static` | | `map` → `odom` → `base_footprint` → `base_link` → `lidar_link`, `wheel_*_link`, … |
+| `/joint_states`, `/clock` | | góc và tốc độ bánh, giờ mô phỏng |
+| `/ground_truth/odom` | `nav_msgs/Odometry` | vị trí thật trong Gazebo, chỉ để test chấm điểm; xe thật không có |
 
-**Ba lưu ý**
-
-- Node nào gửi `/cmd_vel` cũng phải bật `use_sim_time`. Lệnh đóng dấu giờ thật sẽ không bao giờ hết hạn,
-  nên node đó tắt rồi mà robot vẫn chạy. (Để trống dấu giờ thì an toàn.)
 - Nếu máy khác cùng mạng cũng chạy ROS, đặt `export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`
   ở mọi terminal để hai bên không điều khiển nhầm nhau.
 - Launch đặt `GZ_IP=127.0.0.1` để Gazebo và cầu nối luôn tìm thấy nhau trên máy nhiều card mạng.
   Muốn dùng lệnh `gz topic`, `gz service` ở terminal khác thì `export GZ_IP=127.0.0.1` trước.
+
+## Giới hạn
+
+- Tỉ lệ tới đích cao nhưng không phải 100%. Mạng không có bản đồ và trí nhớ nên không thoát được ngõ cụt
+  chữ U hay mê cung. Chỉ tập với vật cản đứng yên.
+- Nhấc xe sang chỗ khác khi đang chạy thì tọa độ sai, phải mở lại launch.
+- Lidar trong Gazebo quét cả vòng cùng một lúc. Lidar thật quét dần nên tọa độ sẽ sai hơn khi xe chạy
+  nhanh; phải đo lại trên xe thật.
 
 ## Các số cần đo lại trên xe
 
@@ -102,7 +188,9 @@ Hộp Pi thật mà cao hơn vạch quét thì lidar sẽ có góc mù phía sau
 ```bash
 cd ros2_ws
 colcon build && source install/setup.bash
-colcon test --ctest-args -j2 && colcon test-result --verbose
+colcon test --packages-select omni3_description omni3_sim omni3_rl --ctest-args -j2
+colcon test-result --verbose
 ```
 
-Test tự chạy Gazebo không cửa sổ trong mạng ROS riêng, nên không đụng tới mô phỏng đang mở.
+Test tự chạy Gazebo không cửa sổ trong mạng ROS riêng, nên không đụng tới mô phỏng đang mở. Bài dài 50
+lượt: `OMNI3_LEGS=50 launch_test ros2_ws/src/omni3_rl/test/test_go_to_goal.launch.py`.
