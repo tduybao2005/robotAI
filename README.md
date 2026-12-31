@@ -162,6 +162,12 @@ ros2 run omni3_rl watch.py runs/<tên>            # xem lại một lần train
 ros2 launch omni3_rl go_to_goal.launch.py model:=$PWD/runs/<tên>/champion.npz
 ```
 
+Mạng đã train sẵn bằng cách này, không phải mạng mặc định của xe, nằm trong package:
+
+```bash
+ros2 launch omni3_rl go_to_goal.launch.py model:=$PWD/ros2_ws/src/reinforcement_learning/models/champion.npz
+```
+
 Thử nhanh bản đúng như bài tập (1 seed, 100 thế hệ, 128 con, 16 đề) thì xe không tới đích lần nào, nên đã đổi:
 
 | Phần | Bài tập | Ở đây |
