@@ -152,8 +152,8 @@ Mạng này được train ở commit `2783f27`, trước khi mô phỏng nhẹ 
 ## Train bằng GA 10 chữ số
 
 Package `reinforcement_learning` train cùng mạng đó bằng thuật toán di truyền trong bài tập
-`btap1_GA_2.py`: mỗi trọng số được ghi bằng 10 chữ số, đột biến là đổi từng chữ số. Mô phỏng, đề và bài thi
-dùng chung với `omni3_rl` nên hai cách so được với nhau.
+`btap1_GA_2.py`: mỗi trọng số được ghi bằng 10 chữ số, đột biến là đổi từng chữ số. Mô phỏng và bài thi dùng
+chung với `omni3_rl`. Đề train thì khác một chỗ: 30% số đề có B không tới được, còn `omni3_rl` là 15%.
 
 ```bash
 ros2 run reinforcement_learning train.py --watch # train và xem cả đàn chạy
@@ -174,25 +174,36 @@ Thử nhanh bản đúng như bài tập (1 seed, 100 thế hệ, 128 con, 16 đ
 | Giữ lại | 5 con | 12 con |
 | Quy mô | 100 con, 500 thế hệ | 256 con, 32 đề, 600 thế hệ |
 
-So với GA số thực của `omni3_rl`, cùng seed 0, cùng quy mô, chấm trên cùng đề với ba seed 1234, 777, 888. Mỗi
-ô là trung bình ba seed:
+Kết quả của ba mạng, đều train seed 0, 256 con, 32 đề, 600 thế hệ. Mỗi ô là tới đích / va chạm trên 4000 đề
+chưa gặp, ba mạng thi cùng đề:
 
-| Bài thi, trên đề chưa gặp | 10 chữ số: tới đích / va chạm | Số thực: tới đích / va chạm |
-|---|---|---|
-| Phòng Gazebo (cần 98%, tối đa 1%) | 99,0% / 0,8% | 99,4% / 0,5% |
-| Phòng Gazebo, đường thẳng bị chắn (cần 95%, tối đa 3%) | 98,6% / 1,1% | 99,2% / 0,8% |
-| Phòng ngẫu nhiên (cần 95%, tối đa 3%) | 98,2% / 1,4% | 98,7% / 1,0% |
-| Phòng ngẫu nhiên, đường thẳng bị chắn (cần 95%, tối đa 3%) | 97,4% / 2,0% | 98,1% / 1,4% |
-| B không tới được (tối đa 5%) | – / 3,8% | – / 1,7% |
-| Tự xoay, 95% số chuyến (tối đa 90°) | 84° | 64° |
-| **Qua bài thi** | **2/3 seed** | **3/3 seed** |
+| Bài thi | 10 chữ số, 15% đề B không tới được | **10 chữ số, 30% (bản hiện tại)** | Số thực, 15% |
+|---|---|---|---|
+| Phòng Gazebo (cần 98%, tối đa 1%) | 99,1% / 0,8% | 99,5% / 0,5% | 99,2% / 0,8% |
+| Phòng Gazebo, đường thẳng bị chắn (cần 95%, tối đa 3%) | 98,7% / 1,1% | 99,3% / 0,6% | 98,8% / 1,1% |
+| Phòng ngẫu nhiên (cần 95%, tối đa 3%) | 98,6% / 1,0% | 98,9% / 0,8% | 98,5% / 1,0% |
+| Phòng ngẫu nhiên, đường thẳng bị chắn (cần 95%, tối đa 3%) | 98,0% / 1,4% | 98,5% / 1,1% | 97,9% / 1,5% |
+| B không tới được (tối đa 5%) | – / 4,0% | – / 2,8% | – / 1,8% |
+| **Qua bài thi cuối, 6 seed đề** | **5/6** | **6/6** | **6/6** |
 
-Mạng 10 chữ số **chưa đạt**: ở seed 777 nó va chạm 6,5% khi B không tới được (seed 1234 là 2,0%, seed 888 là
-3,0%). Mọi dòng khác đều đạt ở cả ba seed. Mỗi cách mới train 1 seed, nên chênh nhau 1–2 điểm thì chưa kết
-luận được cách nào hơn.
+Bản 15% trượt một seed vì va chạm 6,5% khi B không tới được. Bản hiện tại **đạt** cả sáu, nhưng ở dòng này GA
+số thực vẫn ít va chạm hơn. Mỗi mạng chỉ train 1 seed, nên bảng này so ba mạng chứ chưa đủ để nói cách train nào hơn.
 
-Trong Gazebo, mạng 10 chữ số đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 50/50, không va chạm, dừng cách B
-tối đa 8,8 cm, chỗ sát vật cản nhất còn hở 3,3 cm.
+Tỉ lệ 30% được chọn bằng thử nhanh (128 con, 16 đề, 150 thế hệ). Điểm là phần đã dùng của mức cho phép ở dòng
+sát ngưỡng nhất, càng thấp càng tốt:
+
+| Thay đổi so với bản 15% | Điểm, thay đổi / bản 15% |
+|---|---|
+| Hai chữ số đầu thôi đột biến ở 40% chặng đường | 2,48 / 1,39 (2 seed) |
+| Đột biến là ±1 ở một chữ số, có nhớ | 2,33 / 1,39 (2 seed) |
+| Gộp hai cách trên, chỉnh lại xác suất hai chữ số đầu | 2,55 / 1,39 (2 seed) |
+| 30% đề có B không tới được | 1,38 / 1,39 (2 seed), rồi 1,29 / 1,59 (4 seed khác) |
+| Gộp cả ba | 1,32 / 1,39 (2 seed) |
+
+Bằng chứng cho tỉ lệ 30% còn yếu: điểm trung bình tốt hơn, nhưng tính từng seed thì chỉ hơn ở 3 trên 6.
+
+Trong Gazebo, mạng hiện tại đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 50/50, không va chạm, dừng cách B
+tối đa 8,9 cm, chỗ sát vật cản nhất còn hở 3,3 cm.
 
 ## Topic
 
