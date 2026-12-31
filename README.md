@@ -7,6 +7,7 @@ bánh**, không dùng công thức động học. Mạng được train bằng t
 - `ros2_ws/src/omni3_description`: hình học và URDF, không cần Gazebo nên dùng lại được trên Pi 4.
 - `ros2_ws/src/omni3_sim`: Gazebo, phòng thử, cổng nhận lệnh 3 bánh, lái bằng bàn phím.
 - `ros2_ws/src/omni3_rl`: mạng, mô phỏng nhẹ để train, tọa độ từ lidar, node đi tới B.
+- `ros2_ws/src/reinforcement_learning`: cách train khác, thuật toán di truyền 10 chữ số trong bài tập.
 
 Yêu cầu: Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic.
 
@@ -148,6 +149,51 @@ Mạng này được train ở commit `2783f27`, trước khi mô phỏng nhẹ 
 (`9c29591`); bảng trên thì chấm bằng mô phỏng đã sửa. Train lại bằng code hiện tại sẽ ra mạng khác, chưa chắc
 đạt: hai lần train sau khi sửa đều ra mạng va chạm hơn 6% khi B không tới được, tính cả cách nhân lệnh nhỏ.
 
+## Train bằng GA 10 chữ số
+
+Package `reinforcement_learning` train cùng mạng đó bằng thuật toán di truyền trong bài tập
+`btap1_GA_2.py`: mỗi trọng số được ghi bằng 10 chữ số, đột biến là đổi từng chữ số. Mô phỏng, đề và bài thi
+dùng chung với `omni3_rl` nên hai cách so được với nhau.
+
+```bash
+ros2 run reinforcement_learning train.py --watch # train và xem cả đàn chạy
+ros2 run omni3_rl watch.py runs/<tên>            # xem lại một lần train
+ros2 launch omni3_rl go_to_goal.launch.py model:=$PWD/runs/<tên>/champion.npz
+```
+
+Thử nhanh bản đúng như bài tập (1 seed, 100 thế hệ, 128 con, 16 đề) thì xe không tới đích lần nào, nên đã đổi:
+
+| Phần | Bài tập | Ở đây |
+|---|---|---|
+| Khoảng giá trị | −2 tới 2 | −4 tới 4 |
+| Số gen | mọi trọng số | 119 gen dùng chung theo đối xứng của xe |
+| Đàn đầu | chữ số ngẫu nhiên | mã hóa từ số nhỏ, độ lệch chuẩn 0,5 |
+| Chọn cha mẹ | bánh xe roulette | giải đấu 4 con |
+| Lai | cắt một điểm trên chuỗi chữ số | mỗi trọng số lấy trọn 10 chữ số của cha hoặc mẹ |
+| Đột biến | 5% mỗi chữ số | chữ số 1: 0,5%, chữ số 2: 8%, cả hai giảm dần tới 0; các chữ số còn lại 10% |
+| Giữ lại | 5 con | 12 con |
+| Quy mô | 100 con, 500 thế hệ | 256 con, 32 đề, 600 thế hệ |
+
+So với GA số thực của `omni3_rl`, cùng seed 0, cùng quy mô, chấm trên cùng đề với ba seed 1234, 777, 888. Mỗi
+ô là trung bình ba seed:
+
+| Bài thi, trên đề chưa gặp | 10 chữ số: tới đích / va chạm | Số thực: tới đích / va chạm |
+|---|---|---|
+| Phòng Gazebo (cần 98%, tối đa 1%) | 99,0% / 0,8% | 99,4% / 0,5% |
+| Phòng Gazebo, đường thẳng bị chắn (cần 95%, tối đa 3%) | 98,6% / 1,1% | 99,2% / 0,8% |
+| Phòng ngẫu nhiên (cần 95%, tối đa 3%) | 98,2% / 1,4% | 98,7% / 1,0% |
+| Phòng ngẫu nhiên, đường thẳng bị chắn (cần 95%, tối đa 3%) | 97,4% / 2,0% | 98,1% / 1,4% |
+| B không tới được (tối đa 5%) | – / 3,8% | – / 1,7% |
+| Tự xoay, 95% số chuyến (tối đa 90°) | 84° | 64° |
+| **Qua bài thi** | **2/3 seed** | **3/3 seed** |
+
+Mạng 10 chữ số **chưa đạt**: ở seed 777 nó va chạm 6,5% khi B không tới được (seed 1234 là 2,0%, seed 888 là
+3,0%). Mọi dòng khác đều đạt ở cả ba seed. Mỗi cách mới train 1 seed, nên chênh nhau 1–2 điểm thì chưa kết
+luận được cách nào hơn.
+
+Trong Gazebo, mạng 10 chữ số đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 50/50, không va chạm, dừng cách B
+tối đa 8,8 cm, chỗ sát vật cản nhất còn hở 3,3 cm.
+
 ## Topic
 
 | Topic | Kiểu | Ý nghĩa |
@@ -220,7 +266,7 @@ Hộp Pi thật mà cao hơn vạch quét thì lidar sẽ có góc mù phía sau
 ```bash
 cd ros2_ws
 colcon build && source install/setup.bash
-colcon test --packages-select omni3_description omni3_sim omni3_rl --ctest-args -j2
+colcon test --packages-select omni3_description omni3_sim omni3_rl reinforcement_learning --ctest-args -j2
 colcon test-result --verbose
 ```
 
