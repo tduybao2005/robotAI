@@ -148,6 +148,7 @@ dừng cách B tối đa 9 cm.
 Mạng này được train ở commit `2783f27`, trước khi mô phỏng nhẹ được sửa sai số tọa độ cho giống Gazebo
 (`9c29591`); bảng trên thì chấm bằng mô phỏng đã sửa. Train lại bằng code hiện tại sẽ ra mạng khác, chưa chắc
 đạt: hai lần train sau khi sửa đều ra mạng va chạm hơn 6% khi B không tới được, tính cả cách nhân lệnh nhỏ.
+Một lần train sau đó, seed 0, thì đạt (cột "Số thực" ở mục dưới).
 
 ## Train bằng GA 10 chữ số
 
@@ -174,8 +175,8 @@ Thử nhanh bản đúng như bài tập (1 seed, 100 thế hệ, 128 con, 16 đ
 | Giữ lại | 5 con | 12 con |
 | Quy mô | 100 con, 500 thế hệ | 256 con, 32 đề, 600 thế hệ |
 
-Kết quả của ba mạng, đều train seed 0, 256 con, 32 đề, 600 thế hệ. Mỗi ô là tới đích / va chạm trên 4000 đề
-chưa gặp, ba mạng thi cùng đề:
+Kết quả của ba mạng, đều train seed 0, 256 con, 32 đề, 600 thế hệ, thi cùng đề. Năm dòng đầu là tới đích / va
+chạm trên 4000 đề chưa gặp mỗi loại, các dòng sau là của bài thi cuối:
 
 | Bài thi | 10 chữ số, 15% đề B không tới được | **10 chữ số, 30% (bản hiện tại)** | Số thực, 15% |
 |---|---|---|---|
@@ -184,10 +185,14 @@ chưa gặp, ba mạng thi cùng đề:
 | Phòng ngẫu nhiên (cần 95%, tối đa 3%) | 98,6% / 1,0% | 98,9% / 0,8% | 98,5% / 1,0% |
 | Phòng ngẫu nhiên, đường thẳng bị chắn (cần 95%, tối đa 3%) | 98,0% / 1,4% | 98,5% / 1,1% | 97,9% / 1,5% |
 | B không tới được (tối đa 5%) | – / 4,0% | – / 2,8% | – / 1,8% |
-| **Qua bài thi cuối, 6 seed đề** | **5/6** | **6/6** | **6/6** |
+| Tự xoay, 95% số chuyến, trung bình ba seed mới (tối đa 90°) | 84° | 75° | 63° |
+| **Qua bài thi cuối, ba seed mới 2001, 2002, 2003** | **3/3** | **3/3** | **3/3** |
+| Qua bài thi cuối, ba seed cũ 1234, 777, 888 | 2/3 | 3/3 | 3/3 |
 
-Bản 15% trượt một seed vì va chạm 6,5% khi B không tới được. Bản hiện tại **đạt** cả sáu, nhưng ở dòng này GA
-số thực vẫn ít va chạm hơn. Mỗi mạng chỉ train 1 seed, nên bảng này so ba mạng chứ chưa đủ để nói cách train nào hơn.
+Bản hiện tại **đạt**. Bản 15% trượt seed 777 vì va chạm 6,5% khi B không tới được, và đó là lý do thử tăng tỉ lệ;
+trên ba seed mới thì nó cũng đạt. Mỗi bài thi chỉ có 200 đề loại này nên qua hay trượt còn do may rủi, số trên
+4000 đề đáng tin hơn. GA số thực vẫn hơn bản hiện tại ở hai dòng: B không tới được và tự xoay. Mỗi mạng chỉ train
+1 seed, nên bảng này so ba mạng chứ chưa đủ để nói cách train nào hơn.
 
 Tỉ lệ 30% được chọn bằng thử nhanh (128 con, 16 đề, 150 thế hệ). Điểm là phần đã dùng của mức cho phép ở dòng
 sát ngưỡng nhất, càng thấp càng tốt:
@@ -200,7 +205,9 @@ sát ngưỡng nhất, càng thấp càng tốt:
 | 30% đề có B không tới được | 1,38 / 1,39 (2 seed), rồi 1,29 / 1,59 (4 seed khác) |
 | Gộp cả ba | 1,32 / 1,39 (2 seed) |
 
-Bằng chứng cho tỉ lệ 30% còn yếu: điểm trung bình tốt hơn, nhưng tính từng seed thì chỉ hơn ở 3 trên 6.
+Bằng chứng cho tỉ lệ 30% còn yếu: điểm trung bình tốt hơn, nhưng tính từng seed thì chỉ hơn ở 3 trên 6, và tới
+đích giảm nhẹ (phòng Gazebo 98,8% còn 98,4%, phòng ngẫu nhiên 96,8% còn 96,5%). Vì làm tròn trên 16 đề, thử nhanh
+thật ra so 2 đề với 5 đề có B không tới được mỗi thế hệ.
 
 Trong Gazebo, mạng hiện tại đi 50 điểm ngẫu nhiên nối tiếp nhau: tới nơi 50/50, không va chạm, dừng cách B
 tối đa 8,9 cm, chỗ sát vật cản nhất còn hở 3,3 cm.
