@@ -4,8 +4,8 @@
     ros2 run reinforcement_learning train.py            # train
     ros2 run reinforcement_learning train.py --watch    # train và xem cả đàn chạy
 
-Mạng, mô phỏng, đề và bài thi đều là của omni3_rl, chỉ thuật toán di truyền là khác. Ctrl+C dừng bất cứ
-lúc nào; quán quân tới lúc đó vẫn còn trong thư mục kết quả.
+Mạng, mô phỏng và bài thi đều là của omni3_rl. Khác ở thuật toán di truyền, và ở chỗ đề train có nhiều
+lần B không tới được hơn. Ctrl+C dừng bất cứ lúc nào; quán quân tới lúc đó vẫn còn trong thư mục kết quả.
 """
 import argparse
 import csv
@@ -24,9 +24,10 @@ from ament_index_python.packages import get_package_prefix
 from omni3_rl import sim, symmetry
 from omni3_rl._numba import set_num_threads
 from omni3_rl.robot_model import load_robot
-from omni3_rl.world import training_set
+from omni3_rl.world import difficulty, sample, training_set
 from reinforcement_learning import ga
 
+UNREACHABLE_GOALS = 0.30          # phần đề train có B không tới được; omni3_rl là 0,15
 OMNI3_PROGRAMS = Path(get_package_prefix('omni3_rl')) / 'lib' / 'omni3_rl'
 
 
@@ -62,6 +63,11 @@ def parse_args():
     return args
 
 
+def tasks_for(rng, n, robot, progress):
+    """Đề train của một thế hệ: như training_set của omni3_rl, chỉ khác tỉ lệ đề có B không tới được."""
+    return sample(rng, n, robot, blocked_goals=UNREACHABLE_GOALS, **difficulty(progress))
+
+
 def evolve(args, robot):
     """Trả về [(điểm thi, trọng số, meta), ...] của con đứng đầu từng lần thi, như evolve của omni3_rl."""
     rng = np.random.default_rng(args.seed)
@@ -75,7 +81,7 @@ def evolve(args, robot):
         for generation in range(args.generations):
             began = time.perf_counter()
             progress = generation / max(args.generations - 1, 1)
-            tasks = training_set(rng, args.scenarios, robot, progress)
+            tasks = tasks_for(rng, args.scenarios, robot, progress)
             crowd = symmetry.weights(ga.decode(pop))
             fitness = sim.evaluate(crowd, tasks, robot, seed=generation,
                                    max_turn=sim.MAX_TURN).fitness.mean(axis=1)

@@ -1,15 +1,18 @@
 import csv
+import importlib.util
 import os
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from omni3_rl import policy, symmetry
+from omni3_rl import policy, sim, symmetry
+from omni3_rl.world import Room, line_clearance
 
 PKG = Path(__file__).resolve().parents[1]
 TINY = ['--pop', '32', '--scenarios', '4']
@@ -28,6 +31,36 @@ def run(*args, cwd):
     process = start(*args, cwd=cwd)
     out, err = process.communicate(timeout=120)
     return process.returncode, out, err
+
+
+@pytest.fixture(scope='module')
+def program():
+    spec = importlib.util.spec_from_file_location('train_digits', PKG / 'scripts' / 'train.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize('progress, detours', [(0, 21), (1, 49)])
+def test_tasks_have_more_unreachable_goals(program, robot, progress, detours):
+    tasks = program.tasks_for(np.random.default_rng(0), 100, robot, progress)
+    assert np.count_nonzero(~tasks.reachable) == 30
+    # 70 đề còn lại vẫn khó dần như omni3_rl: đường bị chắn từ 30% lên 70%.
+    blocked = [line_clearance(Room(*place), a[:2], b) < robot.hull_radius for *place, a, b in
+               zip(tasks.rooms, tasks.boxes, tasks.cyls, tasks.start, tasks.goal)]
+    assert np.count_nonzero(np.array(blocked) & tasks.reachable) == detours
+
+
+def test_trains_on_those_tasks_but_keeps_the_old_exam(program, robot, tmp_path, monkeypatch):
+    seen, evaluate = [], sim.evaluate
+
+    def spy(crowd, tasks, *args, **kwargs):
+        seen.append((len(tasks.goal), np.count_nonzero(~tasks.reachable)))
+        return evaluate(crowd, tasks, *args, **kwargs)
+
+    monkeypatch.setattr(sim, 'evaluate', spy)
+    program.evolve(SimpleNamespace(seed=0, pop=16, scenarios=20, generations=1, out=tmp_path), robot)
+    assert seen == [(20, 6), (300, 45)]                  # đề train 30%, đề thi vẫn 15%
 
 
 def test_short_run_writes_outputs(tmp_path):
