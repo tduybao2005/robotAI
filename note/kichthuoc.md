@@ -5,5 +5,6 @@
 - hướng lidar là trục x 
 - xe dùng Rlidar C1 
 - Pi4 4gb có hộp kèm tản nhiệt  
-- 3 Động cơ GA25-370 DC Servo Geared Motor 12V 280RPM (có kèm encoder) link bán: https://hshop.vn/dong-co-ga25-370-dc-servo-geared-motor-12v-280rpm
-
+- 3 Động cơ GA25-370 DC Servo Geared Motor 12V 280RPM (có kèm encoder) link sản phẩm: https://hshop.vn/dong-co-ga25-370-dc-servo-geared-motor-12v-280rpm
+- 3 ke l 
+- 3 CCS-SHB12 Mạch Cầu H 300W 12A ,link sản phẩm: https://linhkienx.com/ccs-shb12-mach-cau-h-300w-12a
